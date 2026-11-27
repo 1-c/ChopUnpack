@@ -13,20 +13,18 @@ To extract a 200 GB archive, you normally need 200 GB of free space just to hold
 * **Safe & resumable** — verifies exact file sizes on disk before truncating, and lets you stop (`Ctrl + C`) and re-run anytime to pick up where it left off.
 
 ### Supported Formats
-* **RAR 4.x** (`.rar`)
-* **RAR 5.0** (`.rar`)
-* **ZIP / ZIP64** (`.zip`)
+* **ZIP / ZIP64** (`.zip`) — Supports both **Store** (uncompressed) and **Deflate** (standard compression)
+* **RAR 4.x** (`.rar`) — Uncompressed (**Store** / `100%` ratio)
+* **RAR 5.0** (`.rar`) — Uncompressed (**Store** / `100%` ratio)
 * **TAR** (`.tar`)
 * **ISO 9660** (`.iso`)
 
-*(Note: Archives must be **uncompressed / Store (`100%` ratio)** so raw byte offsets match the extracted file sizes).*
-
 ### Requirements
-* Windows PowerShell 5.1+ (built into Windows 10 & 11)
+* Windows PowerShell 5.1+ (built into Windows 10 & Windows 11)
 
 ### Usage
-1. Open `ChopUnpack v1.0.ps1` and set your `$Archive` and `$Dest` paths at the top.
-2. Right-click `ChopUnpack v1.0.ps1` -> **Run with PowerShell**.
+1. Open `ChopUnpack.v1.0.0.ps1` and set your `$Archive` and `$Dest` paths at the top.
+2. Right-click `ChopUnpack.v1.0.0.ps1` -> **Run with PowerShell**.
 
 ---
 *Copyright (c) 2026 1-c*
