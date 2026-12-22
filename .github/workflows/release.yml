@@ -16,7 +16,7 @@ jobs:
   build:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Work out version
         id: ver
@@ -44,7 +44,7 @@ jobs:
           (Get-FileHash ChopUnpack.exe -Algorithm SHA256).Hash.ToLower() + "  ChopUnpack.exe" | Set-Content -Encoding ascii ChopUnpack.exe.sha256
           Get-Content ChopUnpack.exe.sha256
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: ChopUnpack
           path: |
