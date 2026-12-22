@@ -44,7 +44,6 @@ Not supported (refused without touching the file): compressed RAR, 7z, tar.gz an
 
 ### Notes
 * The destination should be on the same drive as the archive. Otherwise cutting the archive frees space on its own drive, not the destination.
-* Network (UNC) paths like `\\server\share` are not supported. Map the share to a drive letter first.
 * **Antivirus warnings:** ChopUnpack is new and unsigned, and it shortens and deletes files by design, so a few antivirus engines flag it with generic machine-learning labels (for example `malicious_confidence` or `Anomalous`). These are false positives. The full source is in this repository, the release exe is built from it by GitHub Actions, and you can compare its SHA-256 with the one on the release page or build it yourself with `dotnet build`.
 
 ### Build from source

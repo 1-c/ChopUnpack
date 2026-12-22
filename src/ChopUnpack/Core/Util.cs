@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace ChopUnpack.Core
@@ -48,12 +49,30 @@ namespace ChopUnpack.Core
 
     internal static class DiskSpace
     {
-        /// <summary>Free bytes available to the current user on the drive that holds <paramref name="path"/>.</summary>
+        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        private static extern bool GetDiskFreeSpaceEx(
+            string lpDirectoryName,
+            out ulong lpFreeBytesAvailable,
+            out ulong lpTotalNumberOfBytes,
+            out ulong lpTotalNumberOfFreeBytes);
+
+        /// <summary>Free bytes available to the current user on the volume that holds <paramref name="path"/>.</summary>
         public static long GetFreeBytes(string path)
         {
+            if (Environment.OSVersion.Platform == PlatformID.Win32NT)
+            {
+                try
+                {
+                    ulong free, total, totalFree;
+                    string dir = path;
+                    if (!dir.EndsWith("\\")) dir += "\\";
+                    if (GetDiskFreeSpaceEx(dir, out free, out total, out totalFree))
+                        return (long)free;
+                }
+                catch (EntryPointNotFoundException) { }
+                catch (DllNotFoundException) { }
+            }
             string root = Path.GetPathRoot(Path.GetFullPath(path));
-            if (string.IsNullOrEmpty(root) || root.StartsWith(@"\\", StringComparison.Ordinal))
-                throw new ChopException("Network (UNC) paths are not supported. Map the share to a drive letter and choose that drive instead.");
             return new DriveInfo(root).AvailableFreeSpace;
         }
     }
