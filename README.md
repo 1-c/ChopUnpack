@@ -7,24 +7,45 @@ To extract a 200 GB archive, you normally need 200 GB of free space just to hold
 
 **ChopUnpack** avoids that by reading the archive structure directly, extracting files from the back to the front, and truncating each finished file off the end of the archive in place.
 
-* **No double space needed** — you only need enough free space to fit the single largest file inside the archive.
-* **Instant space recovery** — shrinks the archive in place in `0.01s` per file without rewriting anything.
-* **Zero dependencies** — works out of the box on Windows PowerShell without WinRAR, 7-Zip, or any third-party tools.
-* **Safe & resumable** — verifies exact file sizes on disk before truncating, and lets you stop (`Ctrl + C`) and re-run anytime to pick up where it left off.
+* **No double space needed**: you only need enough free space to fit the single largest file inside the archive.
+* **Instant space recovery**: shrinks the archive in place without rewriting anything.
+* **Zero dependencies**: a single small `.exe`; uses .NET Framework 4.8, which is built into Windows 10 and 11. No WinRAR, 7-Zip or installer.
+* **Safe and resumable**: every file is checked (size, and CRC-32 where the format has one) before it is cut off the archive. Stop any time and run again with the same archive to continue.
 
-### Supported Formats
-* **ZIP / ZIP64** (`.zip`) — Supports both **Store** (uncompressed) and **Deflate** (standard compression)
-* **RAR 4.x** (`.rar`) — Uncompressed (**Store** / `100%` ratio)
-* **RAR 5.0** (`.rar`) — Uncompressed (**Store** / `100%` ratio)
-* **TAR** (`.tar`)
-* **ISO 9660** (`.iso`)
-
-### Requirements
-* Windows PowerShell 5.1+ (built into Windows 10 & Windows 11)
+### Download
+Get `ChopUnpack.exe` from the [Releases](../../releases) page. Each release lists a SHA-256 checksum, and the exe is built from this source by GitHub Actions.
 
 ### Usage
-1. Open `ChopUnpack.v1.0.0.ps1` and set your `$Archive` and `$Dest` paths at the top.
-2. Right-click `ChopUnpack.v1.0.0.ps1` -> **Run with PowerShell**.
+1. Run `ChopUnpack.exe` (or drag an archive onto the window).
+2. Choose the archive and the folder to extract into.
+3. Press **Start** and confirm the warning.
+
+**The archive is consumed.** Each file is permanently cut off the archive once it has been extracted and verified, so the archive can't be restored. If you stop part-way, the extracted files stay in the destination and the rest stays in the shortened archive.
+
+### Supported formats
+* **ZIP / ZIP64**: Store and Deflate
+* **RAR 4.x**: Store only (`-m0`)
+* **RAR 5.0**: Store only (`-m0`)
+* **TAR**: ustar, GNU and PAX
+* **ISO 9660**: including Joliet long names
+
+Not supported (refused without touching the file): compressed RAR, 7z, tar.gz and other single-stream compression, encrypted or multi-volume archives, ZIPs written as streams.
+
+### Notes
+* The destination should be on the same drive as the archive. Otherwise cutting the archive frees space on its own drive, not the destination.
+* Your antivirus or SmartScreen may warn about an unsigned exe that shortens files. You can check the exe against the published checksum, or build it yourself.
+
+### Build from source
+```
+dotnet build src/ChopUnpack/ChopUnpack.csproj -c Release
+```
+Tests (they build archives of every format and check the extracted files):
+```
+dotnet build tests/ChopUnpack.TestRunner/ChopUnpack.TestRunner.csproj -c Release -o testout
+python tests/run_tests.py testout/TestRunner.exe
+```
+
+The original PowerShell version is kept in `legacy/`.
 
 ---
-*Copyright (c) 2026 1-c*
+*Copyright (c) 2026 1-c. MIT License.*

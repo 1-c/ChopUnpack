@@ -1,0 +1,438 @@
+#!/usr/bin/env python3
+"""Generates test archives for ChopUnpack with independent, hand-written writers.
+
+Usage: make_archives.py OUTDIR
+
+For every archive OUTDIR/<name> a OUTDIR/<name>.json manifest is written:
+  {"expect": "completed" | "stopped", "files": {relative/path: sha256}, "note": "..."}
+"""
+import hashlib
+import io
+import json
+import os
+import random
+import re
+import struct
+import sys
+import tarfile
+import zipfile
+import zlib
+
+
+def sha(b):
+    return hashlib.sha256(b).hexdigest()
+
+
+def make_files(seed=1):
+    r = random.Random(seed)
+    f = {}
+    f["readme.txt"] = b"hello world\n"
+    f["empty.bin"] = b""
+    f["dir1/a.bin"] = r.randbytes(1)
+    f["dir1/b511.bin"] = r.randbytes(511)
+    f["dir1/c512.bin"] = r.randbytes(512)
+    f["dir1/sub/d513.bin"] = r.randbytes(513)
+    f["dir2/compress.txt"] = b"The quick brown fox jumps over the lazy dog.\n" * 5000
+    f["dir2/random_300k.bin"] = r.randbytes(300000)
+    f["big_3m.bin"] = r.randbytes(3000000)
+    f["dir3/nine_mb.bin"] = r.randbytes(9 * 1024 * 1024 + 17)
+    f["dir3/last.txt"] = b"last file\n"
+    return f
+
+
+def manifest(path, expect, files, note=""):
+    with open(path + ".json", "w") as fh:
+        json.dump({"expect": expect, "files": {k: sha(v) for k, v in files.items()}, "note": note}, fh, indent=1)
+
+
+def dirs_of(files):
+    d = set()
+    for name in files:
+        parts = name.split("/")[:-1]
+        for i in range(1, len(parts) + 1):
+            d.add("/".join(parts[:i]))
+    return sorted(d)
+
+
+# --------------------------------------------------------------------------- ZIP
+
+def write_zip(path, files, compress, zip64=False, with_dirs=True, mixed=False, extra_entries=None):
+    with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_STORED) as z:
+        if with_dirs:
+            for d in dirs_of(files):
+                z.writestr(d + "/", b"")
+        for i, (name, data) in enumerate(files.items()):
+            ct = compress
+            if mixed:
+                ct = zipfile.ZIP_DEFLATED if i % 2 else zipfile.ZIP_STORED
+            zi = zipfile.ZipInfo(name, date_time=(2026, 1, 2, 3, 4, 6))
+            zi.compress_type = ct
+            with z.open(zi, "w", force_zip64=zip64) as w:
+                w.write(data)
+        for name, data in (extra_entries or {}).items():
+            z.writestr(zipfile.ZipInfo(name, date_time=(2026, 1, 2, 3, 4, 6)), data)
+
+
+class NoSeek(io.RawIOBase):
+    def __init__(self):
+        self.buf = io.BytesIO()
+
+    def writable(self):
+        return True
+
+    def seekable(self):
+        return False
+
+    def write(self, b):
+        return self.buf.write(b)
+
+    def tell(self):
+        return self.buf.tell()
+
+
+def write_zip_stream(path, files):
+    ns = NoSeek()
+    with zipfile.ZipFile(ns, "w", compression=zipfile.ZIP_DEFLATED) as z:
+        for name, data in files.items():
+            z.writestr(name, data)
+    with open(path, "wb") as fh:
+        fh.write(ns.buf.getvalue())
+
+
+# --------------------------------------------------------------------------- TAR
+
+def write_tar(path, files, fmt, with_dirs=True):
+    with tarfile.open(path, "w", format=fmt) as t:
+        if with_dirs:
+            for d in dirs_of(files):
+                ti = tarfile.TarInfo(d)
+                ti.type = tarfile.DIRTYPE
+                ti.mode = 0o755
+                t.addfile(ti)
+        for name, data in files.items():
+            ti = tarfile.TarInfo(name)
+            ti.size = len(data)
+            ti.mode = 0o644
+            t.addfile(ti, io.BytesIO(data))
+
+
+def patch_tar_base256(path):
+    raw = bytearray(open(path, "rb").read())
+    with tarfile.open(path, "r") as t:
+        offsets = [m.offset for m in t.getmembers()]
+    for off in offsets:
+        size = int(bytes(raw[off + 124:off + 135]).strip(b"\0 ") or b"0", 8)
+        raw[off + 124:off + 136] = b"\x80" + size.to_bytes(11, "big")
+        raw[off + 148:off + 156] = b"        "
+        chk = sum(raw[off:off + 512])
+        raw[off + 148:off + 156] = ("%06o\0 " % chk).encode()
+    open(path, "wb").write(raw)
+
+
+# --------------------------------------------------------------------------- RAR 4
+
+def r4_block(htype, flags, body, add=b""):
+    size = 7 + len(body)
+    rest = struct.pack("<BHH", htype, flags, size) + body
+    return struct.pack("<H", zlib.crc32(rest) & 0xFFFF) + rest + add
+
+
+def r4_unicode_name(name):
+    std = name.encode("ascii", "replace")
+    enc = bytearray([0])  # high byte 0
+    chars = list(name)
+    for i in range(0, len(chars), 4):
+        group = chars[i:i + 4]
+        enc.append(0xAA)  # four times mode 2 (raw UTF-16LE)
+        for c in group:
+            enc += c.encode("utf-16-le")
+    return std + b"\0" + bytes(enc)
+
+
+def r4_file(name, data, method=0x30, is_dir=False, unicode_name=False, large=False):
+    flags = 0x8000
+    if is_dir:
+        flags |= 0xE0
+    if unicode_name:
+        name_b = r4_unicode_name(name)
+        flags |= 0x0200
+    else:
+        name_b = name.replace("/", "\\").encode("utf-8")
+    if large:
+        flags |= 0x0100
+    body = struct.pack("<IIBIIBBHI", len(data), len(data), 2, zlib.crc32(data) & 0xFFFFFFFF,
+                       0x5A210000, 29, method, len(name_b), 0x10 if is_dir else 0x20)
+    if large:
+        body += struct.pack("<II", 0, 0)
+    body += name_b
+    return r4_block(0x74, flags, body, data)
+
+
+def write_rar4(path, files, method=0x30, unicode_names=False, large=False, with_dirs=True):
+    out = bytearray(b"Rar!\x1a\x07\x00")
+    out += r4_block(0x73, 0, struct.pack("<HI", 0, 0))
+    if with_dirs:
+        for d in dirs_of(files):
+            out += r4_file(d, b"", method=0x30, is_dir=True)
+    for name, data in files.items():
+        out += r4_file(name, data, method=method, unicode_name=unicode_names and not name.isascii(), large=large)
+    out += r4_block(0x7B, 0x4000, b"")
+    open(path, "wb").write(out)
+
+
+# --------------------------------------------------------------------------- RAR 5
+
+def vint(n):
+    out = bytearray()
+    while True:
+        b = n & 0x7F
+        n >>= 7
+        if n:
+            out.append(b | 0x80)
+        else:
+            out.append(b)
+            return bytes(out)
+
+
+def r5_block(htype, hflags, body, data=b""):
+    parts = vint(htype) + vint(hflags)
+    if hflags & 2:
+        parts += vint(len(data))
+    parts += body
+    hs = vint(len(parts))
+    crc = zlib.crc32(hs + parts) & 0xFFFFFFFF
+    return struct.pack("<I", crc) + hs + parts + data
+
+
+def r5_file(name, data, is_dir=False, method=0):
+    name_b = name.encode("utf-8")
+    fflags = 0x0001 if is_dir else 0x0004
+    body = vint(fflags) + vint(len(data)) + vint(0x10 if is_dir else 0x20)
+    if not is_dir:
+        body += struct.pack("<I", zlib.crc32(data) & 0xFFFFFFFF)
+    body += vint(method << 7) + vint(1) + vint(len(name_b)) + name_b
+    return r5_block(2, 0 if is_dir else 0x0002, body, b"" if is_dir else data)
+
+
+def write_rar5(path, files, method=0, with_dirs=True):
+    out = bytearray(b"Rar!\x1a\x07\x01\x00")
+    out += r5_block(1, 0, vint(0))
+    if with_dirs:
+        for d in dirs_of(files):
+            out += r5_file(d, b"", is_dir=True)
+    for name, data in files.items():
+        out += r5_file(name, data, method=method)
+    out += r5_block(5, 0, vint(0))
+    open(path, "wb").write(out)
+
+
+# --------------------------------------------------------------------------- ISO 9660
+
+def both32(n):
+    return struct.pack("<I", n) + struct.pack(">I", n)
+
+
+def both16(n):
+    return struct.pack("<H", n) + struct.pack(">H", n)
+
+
+def dirrec(lba, size, flags, ident):
+    idlen = len(ident)
+    reclen = 33 + idlen
+    if reclen % 2:
+        reclen += 1
+    rec = bytes([reclen, 0]) + both32(lba) + both32(size) + bytes([126, 1, 2, 3, 4, 5, 0]) + bytes([flags, 0, 0]) \
+        + both16(1) + bytes([idlen]) + ident
+    return rec.ljust(reclen, b"\0")
+
+
+def iso_component(comp, is_dir):
+    stem, ext = os.path.splitext(comp)
+    stem = re.sub(r"[^A-Z0-9_]", "_", stem.upper())[:8]
+    ext = re.sub(r"[^A-Z0-9_]", "_", ext[1:].upper())[:3]
+    if is_dir:
+        return stem
+    return stem + ("." + ext if ext else "")
+
+
+def write_iso(path, files, joliet):
+    # trees: {dirpath: {"dirs": [names], "files": [names]}}
+    tree = {"": {"dirs": set(), "files": []}}
+    for d in dirs_of(files):
+        tree[d] = {"dirs": set(), "files": []}
+        parent = "/".join(d.split("/")[:-1])
+        tree[parent]["dirs"].add(d.split("/")[-1])
+    for name in files:
+        parent = "/".join(name.split("/")[:-1])
+        tree[parent]["files"].append(name.split("/")[-1])
+
+    dirnames = sorted(tree)
+    kinds = ["primary"] + (["joliet"] if joliet else [])
+    nvd = 2 + (1 if joliet else 0)  # PVD, [SVD], terminator
+    next_sector = 16 + nvd
+    dir_lba = {}
+    for kind in kinds:
+        for d in dirnames:
+            dir_lba[(kind, d)] = next_sector
+            next_sector += 1
+
+    file_lba = {}
+    for name, data in files.items():
+        if len(data) == 0:
+            file_lba[name] = 0  # many writers point empty files at LBA 0
+        else:
+            file_lba[name] = next_sector
+            next_sector += (len(data) + 2047) // 2048
+    total = next_sector
+
+    def ident(kind, comp, is_dir):
+        if kind == "joliet":
+            return (comp + ("" if is_dir else ";1")).encode("utf-16-be")
+        return (iso_component(comp, is_dir) + ("" if is_dir else ";1")).encode("ascii")
+
+    img = bytearray(total * 2048)
+
+    def put(sector, blob):
+        img[sector * 2048:sector * 2048 + len(blob)] = blob
+
+    for kind in kinds:
+        for d in dirnames:
+            recs = [dirrec(dir_lba[(kind, d)], 2048, 2, b"\0"),
+                    dirrec(dir_lba[(kind, d if d else "")], 2048, 2, b"\1")]
+            for sub in sorted(tree[d]["dirs"]):
+                sp = (d + "/" + sub) if d else sub
+                recs.append(dirrec(dir_lba[(kind, sp)], 2048, 2, ident(kind, sub, True)))
+            for fn in sorted(tree[d]["files"]):
+                fp = (d + "/" + fn) if d else fn
+                recs.append(dirrec(file_lba[fp], len(files[fp]), 0, ident(kind, fn, False)))
+            blob = b"".join(recs)
+            assert len(blob) <= 2048
+            put(dir_lba[(kind, d)], blob)
+
+    for name, data in files.items():
+        if data:
+            put(file_lba[name], data)
+
+    def vd(vtype, kind):
+        v = bytearray(2048)
+        v[0] = vtype
+        v[1:6] = b"CD001"
+        v[6] = 1
+        v[8:40] = b" " * 32
+        v[40:72] = b"CHOPTEST".ljust(32)
+        v[80:88] = both32(total)
+        if vtype == 2:
+            v[88:91] = b"%/E"
+        v[120:128] = both16(1) + both16(1)
+        v[128:132] = both16(2048)
+        v[156:190] = dirrec(dir_lba[(kind, "")], 2048, 2, b"\0")
+        return bytes(v)
+
+    put(16, vd(1, "primary"))
+    if joliet:
+        put(17, vd(2, "joliet"))
+    term = bytearray(2048)
+    term[0] = 255
+    term[1:6] = b"CD001"
+    term[6] = 1
+    put(16 + nvd - 1, bytes(term))
+    open(path, "wb").write(img)
+
+
+def iso_expected(files):
+    exp = {}
+    for name, data in files.items():
+        parts = name.split("/")
+        mapped = [iso_component(p, True) for p in parts[:-1]] + [iso_component(parts[-1], False)]
+        exp["/".join(mapped)] = data
+    return exp
+
+
+# --------------------------------------------------------------------------- main
+
+def main(out):
+    os.makedirs(out, exist_ok=True)
+    files = make_files()
+
+    def p(n):
+        return os.path.join(out, n)
+
+    # ZIP family
+    write_zip(p("zip_store.zip"), files, zipfile.ZIP_STORED)
+    manifest(p("zip_store.zip"), "completed", files)
+    write_zip(p("zip_deflate.zip"), files, zipfile.ZIP_DEFLATED)
+    manifest(p("zip_deflate.zip"), "completed", files)
+    write_zip(p("zip_mixed.zip"), files, zipfile.ZIP_STORED, mixed=True)
+    manifest(p("zip_mixed.zip"), "completed", files)
+    small = {k: v for k, v in files.items() if len(v) < 1000000}
+    write_zip(p("zip64_store.zip"), small, zipfile.ZIP_STORED, zip64=True)
+    manifest(p("zip64_store.zip"), "completed", small)
+    write_zip(p("zip64_deflate.zip"), small, zipfile.ZIP_DEFLATED, zip64=True)
+    manifest(p("zip64_deflate.zip"), "completed", small)
+    write_zip_stream(p("zip_stream.zip"), small)
+    manifest(p("zip_stream.zip"), "stopped", {}, "streamed zip must be refused untouched")
+    write_zip(p("zip_traversal.zip"), small, zipfile.ZIP_STORED, extra_entries={"../evil.txt": b"evil"})
+    manifest(p("zip_traversal.zip"), "stopped", {}, "path traversal must be refused untouched")
+
+    # corrupt ZIP: flip a byte in the data of the LAST file (processed first) and of the FIRST file
+    write_zip(p("zip_corrupt_last.zip"), small, zipfile.ZIP_STORED, with_dirs=False)
+    raw = bytearray(open(p("zip_corrupt_last.zip"), "rb").read())
+    idx = raw.rfind(b"last file\n")
+    raw[idx + 2] ^= 0xFF
+    open(p("zip_corrupt_last.zip"), "wb").write(raw)
+    manifest(p("zip_corrupt_last.zip"), "stopped", {}, "CRC failure on the first processed file")
+
+    write_zip(p("zip_corrupt_first.zip"), small, zipfile.ZIP_STORED, with_dirs=False)
+    raw = bytearray(open(p("zip_corrupt_first.zip"), "rb").read())
+    idx = raw.find(b"hello world\n")
+    raw[idx + 2] ^= 0xFF
+    open(p("zip_corrupt_first.zip"), "wb").write(raw)
+    ok = {k: v for k, v in small.items() if k != "readme.txt"}
+    manifest(p("zip_corrupt_first.zip"), "stopped", ok, "everything except the corrupt first file must be extracted")
+
+    # TAR family
+    tfiles = dict(small)
+    tfiles["dir1/" + "long_name_" * 14 + ".bin"] = b"long name payload"
+    write_tar(p("tar_ustar.tar"), small, tarfile.USTAR_FORMAT)
+    manifest(p("tar_ustar.tar"), "completed", small)
+    write_tar(p("tar_gnu.tar"), tfiles, tarfile.GNU_FORMAT)
+    manifest(p("tar_gnu.tar"), "completed", tfiles)
+    pfiles = dict(small)
+    pfiles["dir1/\u00fcn\u00ef\u00e7\u00f8d\u00e9.bin"] = b"unicode payload"
+    pfiles["dir1/" + "p" * 130 + ".bin"] = b"pax long"
+    write_tar(p("tar_pax.tar"), pfiles, tarfile.PAX_FORMAT)
+    manifest(p("tar_pax.tar"), "completed", pfiles)
+    write_tar(p("tar_base256.tar"), small, tarfile.USTAR_FORMAT)
+    patch_tar_base256(p("tar_base256.tar"))
+    manifest(p("tar_base256.tar"), "completed", small)
+
+    # RAR
+    write_rar4(p("rar4_store.rar"), files)
+    manifest(p("rar4_store.rar"), "completed", files)
+    ufiles = dict(small)
+    ufiles["dir1/\u00fcn\u00ef\u00e7\u00f8d\u00e9.bin"] = b"unicode rar4"
+    write_rar4(p("rar4_unicode.rar"), ufiles, unicode_names=True)
+    manifest(p("rar4_unicode.rar"), "completed", ufiles)
+    write_rar4(p("rar4_large.rar"), small, large=True)
+    manifest(p("rar4_large.rar"), "completed", small)
+    write_rar4(p("rar4_compressed.rar"), small, method=0x33)
+    manifest(p("rar4_compressed.rar"), "stopped", {}, "compressed RAR must be refused untouched")
+    write_rar5(p("rar5_store.rar"), files)
+    manifest(p("rar5_store.rar"), "completed", files)
+    write_rar5(p("rar5_unicode.rar"), ufiles)
+    manifest(p("rar5_unicode.rar"), "completed", ufiles)
+    write_rar5(p("rar5_compressed.rar"), small, method=3)
+    manifest(p("rar5_compressed.rar"), "stopped", {}, "compressed RAR must be refused untouched")
+
+    # ISO
+    write_iso(p("iso_plain.iso"), small, joliet=False)
+    exp = iso_expected(small)
+    manifest(p("iso_plain.iso"), "completed", exp)
+    write_iso(p("iso_joliet.iso"), small, joliet=True)
+    manifest(p("iso_joliet.iso"), "completed", small)
+
+    print("wrote", len(os.listdir(out)) // 2, "archives to", out)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1])

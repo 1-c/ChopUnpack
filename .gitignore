@@ -1,0 +1,8 @@
+bin/
+obj/
+out/
+testout/
+tests/_work/
+*.user
+.vs/
+__pycache__/
