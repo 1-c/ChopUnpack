@@ -52,6 +52,13 @@ namespace ChopUnpack
             AutoScaleDimensions = new SizeF(96F, 96F);
             AutoScaleMode = AutoScaleMode.Dpi;
             Font = SystemFonts.MessageBoxFont;
+            try
+            {
+                // Use the icon embedded in the exe (if any) for the title bar and taskbar.
+                Icon exeIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+                if (exeIcon != null) Icon = exeIcon;
+            }
+            catch (Exception) { }
             StartPosition = FormStartPosition.CenterScreen;
             ClientSize = new Size(760, 600);
             MinimumSize = new Size(640, 520);
