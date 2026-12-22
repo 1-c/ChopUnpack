@@ -13,6 +13,7 @@
     <Description>Extract large archives when you do not have double the free disk space.</Description>
     <Copyright>Copyright (c) 2026 1-c</Copyright>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>icon.ico</ApplicationIcon>
     <PlatformTarget>AnyCPU</PlatformTarget>
     <Prefer32Bit>false</Prefer32Bit>
     <Deterministic>true</Deterministic>
