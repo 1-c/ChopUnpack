@@ -1,6 +1,17 @@
+<div align="center">
+
+<img src="assets/icon.png" alt="ChopUnpack icon" width="128" height="128">
+
 # ChopUnpack
 
-Extract large archives when you don't have double the free disk space.
+**Extract large archives when you don't have double the free disk space.**
+
+[![Build](https://img.shields.io/github/check-runs/1-c/ChopUnpack/main?nameFilter=build&label=build)](https://github.com/1-c/ChopUnpack/actions/workflows/release.yml)
+[![Latest release](https://img.shields.io/github/v/release/1-c/ChopUnpack?label=release)](https://github.com/1-c/ChopUnpack/releases/latest)
+[![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4.svg)](#download)
+[![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+</div>
 
 ### Why?
 To extract a 200 GB archive, you normally need 200 GB of free space just to hold the extracted files alongside the original archive. Even if you extract and delete files one by one inside WinRAR or 7-Zip, they still rewrite the entire remaining archive on every delete, which needs just as much free space and takes forever.
