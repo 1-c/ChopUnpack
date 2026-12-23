@@ -183,7 +183,7 @@ namespace ChopUnpack.Core
                         Action<int, int, string, long> started = FileStarted;
                         if (started != null) started(number, items.Count, b.Name, b.UnpLength);
                         Say(LogLevel.Info, "[" + number + "/" + items.Count + "] Extracting (" + Fmt.Bytes(b.UnpLength) + ")"
-                            + (b.IsDeflate ? " [Deflate]" : "") + ": " + b.Name);
+                            + (b.Method != 0 ? " [" + ZipMethods.Name(b.Method) + "]" : "") + ": " + b.Name);
 
                         ExtractOne(fs, it, buffer, o.VerifyCrc, ct);
                         doneBytes += b.UnpLength;
@@ -350,11 +350,11 @@ namespace ChopUnpack.Core
                 long lastReport = -1000;
 
                 Stream src;
-                DeflateStream deflate = null;
-                if (b.IsDeflate)
+                Stream decoder = null;
+                if (b.Method != 0)
                 {
-                    deflate = new DeflateStream(new BoundedStream(fs, b.DataStart, b.DataLength), CompressionMode.Decompress);
-                    src = deflate;
+                    decoder = ZipMethods.Open(b, new BoundedStream(fs, b.DataStart, b.DataLength));
+                    src = decoder;
                 }
                 else
                 {
@@ -370,7 +370,7 @@ namespace ChopUnpack.Core
                         int want = (int)Math.Min((long)buffer.Length, remaining);
                         int n = src.Read(buffer, 0, want);
                         if (n <= 0)
-                            throw new ChopException(b.IsDeflate
+                            throw new ChopException(b.Method != 0
                                 ? "Compressed data of \"" + b.Name + "\" is damaged or ends early. Nothing was cut off for this file."
                                 : "Unexpected end of archive data while reading \"" + b.Name + "\".");
                         outFs.Write(buffer, 0, n);
@@ -389,7 +389,7 @@ namespace ChopUnpack.Core
                 }
                 finally
                 {
-                    if (deflate != null) deflate.Dispose();
+                    if (decoder != null) decoder.Dispose();
                 }
 
                 if (b.UnpLength == 0)

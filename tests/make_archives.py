@@ -112,6 +112,125 @@ def write_zip_stream(path, files, compress=zipfile.ZIP_DEFLATED, zip64=False, mi
     return raw
 
 
+# --------------------------------------------------------------------------- hand-built ZIPs (methods Python cannot write)
+
+import struct
+import zlib
+
+
+def raw_zip(path, entries, stream=False, zip64=False):
+    """entries: list of dicts(name, method, cdata, crc, usize, flags=0, extra=b"").
+    stream=True writes sizes only in data descriptors, like a ZIP written to a pipe."""
+    out = bytearray()
+    cd = bytearray()
+    for e in entries:
+        name = e["name"].encode("utf-8")
+        flags = 0x0800 | e.get("flags", 0) | (0x08 if stream else 0)
+        method = e["method"]
+        data = e["cdata"]
+        crc = e["crc"]
+        csize, usize = len(data), e["usize"]
+        extra = e.get("extra", b"")
+        off = len(out)
+        if stream:
+            hcrc, hc, hu = 0, (0xFFFFFFFF if zip64 else 0), (0xFFFFFFFF if zip64 else 0)
+            lextra = (struct.pack("<HHQQ", 1, 16, 0, 0) if zip64 else b"") + extra
+        else:
+            hcrc, hc, hu = crc, csize, usize
+            lextra = extra
+        out += struct.pack("<IHHHHHIIIHH", 0x04034B50, 45, flags, method, 0x6000, 0x5A22, hcrc, hc, hu, len(name), len(lextra))
+        out += name + lextra + data
+        if stream:
+            if zip64:
+                out += struct.pack("<IIQQ", 0x08074B50, crc, csize, usize)
+            else:
+                out += struct.pack("<IIII", 0x08074B50, crc, csize, usize)
+        cd += struct.pack("<IHHHHHHIIIHHHHHII", 0x02014B50, 45, 45, flags, method, 0x6000, 0x5A22, crc, csize, usize,
+                          len(name), len(extra), 0, 0, 0, 0, off)
+        cd += name + extra
+    cd_off = len(out)
+    out += cd
+    out += struct.pack("<IHHHHIIH", 0x06054B50, 0, 0, len(entries), len(entries), len(cd), cd_off, 0)
+    with open(path, "wb") as fh:
+        fh.write(out)
+
+
+class BitWriter:
+    def __init__(self):
+        self.buf = bytearray()
+        self.acc = 0
+        self.n = 0
+
+    def put(self, value, bits):                 # LSB-first, as Deflate wants for header bits and extra bits
+        self.acc |= value << self.n
+        self.n += bits
+        while self.n >= 8:
+            self.buf.append(self.acc & 0xFF)
+            self.acc >>= 8
+            self.n -= 8
+
+    def code(self, code, bits):                 # Huffman codes are packed MSB-first
+        rev = 0
+        for i in range(bits):
+            rev |= ((code >> i) & 1) << (bits - 1 - i)
+        self.put(rev, bits)
+
+    def finish(self):
+        if self.n:
+            self.buf.append(self.acc & 0xFF)
+        return bytes(self.buf)
+
+
+_LB = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227]
+_LE = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5]
+_DB = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073,
+       4097, 6145, 8193, 12289, 16385, 24577, 32769, 49153]
+_DE = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13, 14, 14]
+
+
+def _fixed_lit(bw, sym):
+    if sym < 144:
+        bw.code(0x30 + sym, 8)
+    elif sym < 256:
+        bw.code(0x190 + sym - 144, 9)
+    elif sym < 280:
+        bw.code(sym - 256, 7)
+    else:
+        bw.code(0xC0 + sym - 280, 8)
+
+
+def deflate64_encode(tokens):
+    """tokens: ("lit", bytes) or ("match", length, distance). One fixed-Huffman Deflate64 block.
+    Returns (compressed, plain)."""
+    bw = BitWriter()
+    plain = bytearray()
+    bw.put(1, 1)   # final
+    bw.put(1, 2)   # fixed Huffman
+    for t in tokens:
+        if t[0] == "lit":
+            for b in t[1]:
+                _fixed_lit(bw, b)
+                plain.append(b)
+        else:
+            _, length, dist = t
+            assert 3 <= length <= 65538 and 1 <= dist <= 65536 and dist <= len(plain)
+            if length <= 258:
+                i = max(k for k in range(28) if _LB[k] <= length)
+                _fixed_lit(bw, 257 + i)
+                bw.put(length - _LB[i], _LE[i])
+            else:
+                _fixed_lit(bw, 285)
+                bw.put(length - 3, 16)
+            j = max(k for k in range(32) if _DB[k] <= dist)
+            bw.code(j, 5)
+            bw.put(dist - _DB[j], _DE[j])
+            for _ in range(length):
+                plain.append(plain[-dist])
+    _fixed_lit(bw, 256)
+    return bw.finish(), bytes(plain)
+
+
+
 # --------------------------------------------------------------------------- TAR
 
 def write_tar(path, files, fmt, with_dirs=True):
@@ -423,6 +542,51 @@ def main(out):
                    "files_sensitive": {k: sha(v) for k, v in cfiles.items()},
                    "files_insensitive": {"case/a.txt": sha(b"lower"), "plain.txt": sha(b"plain")},
                    "note": "case collision"}, fh, indent=1)
+
+    # Deflate64: matches farther than 32 KB and longer than 258 bytes
+    rnd = random.Random(7)
+    r1 = bytes(rnd.getrandbits(8) for _ in range(40000))
+    r2 = bytes(rnd.getrandbits(8) for _ in range(60000))
+    c64, plain64 = deflate64_encode([("lit", r1), ("match", 40000, 40000), ("lit", b"x"), ("match", 65538, 1),
+                                     ("lit", r2), ("match", 1000, 60000), ("match", 258, 7), ("match", 300, 40000)])
+    d64files = {"d64/big.bin": plain64, "d64/tiny.txt": b"tiny"}
+    c64tiny, ptiny = deflate64_encode([("lit", b"tiny")])
+    ents = [dict(name="d64/big.bin", method=9, cdata=c64, crc=zlib.crc32(plain64) & 0xFFFFFFFF, usize=len(plain64)),
+            dict(name="d64/tiny.txt", method=9, cdata=c64tiny, crc=zlib.crc32(ptiny) & 0xFFFFFFFF, usize=len(ptiny))]
+    for k in range(4):
+        cc, pp = deflate64_encode([("lit", b"file number %d " % k), ("match", 30, 10)])
+        d64files["d64/small%d.txt" % k] = pp
+        ents.append(dict(name="d64/small%d.txt" % k, method=9, cdata=cc, crc=zlib.crc32(pp) & 0xFFFFFFFF, usize=len(pp)))
+    raw_zip(p("zip_deflate64.zip"), ents)
+    manifest(p("zip_deflate64.zip"), "completed", d64files)
+    raw_zip(p("zip_deflate64_stream.zip"), ents, stream=True)
+    manifest(p("zip_deflate64_stream.zip"), "completed", d64files)
+
+    # bzip2 (method 12), including long byte runs, many blocks, stream-written and a damaged block
+    bzfiles = dict(files)
+    bzfiles["runs/runs.bin"] = (b"A" * 1000 + b"B" * 4 + b"C" * 259 + b"D" * 3 + b"E" * 255 + b"F" * 256 + bytes(range(256)) * 3
+                                + b"\x00" * 70000 + b"G" * 5)
+    write_zip(p("zip_bzip2.zip"), bzfiles, zipfile.ZIP_BZIP2)
+    manifest(p("zip_bzip2.zip"), "completed", bzfiles)
+    write_zip_stream(p("zip_bzip2_stream.zip"), bzfiles, compress=zipfile.ZIP_BZIP2)
+    manifest(p("zip_bzip2_stream.zip"), "completed", bzfiles)
+    write_zip(p("zip_bzip2_corrupt.zip"), small, zipfile.ZIP_BZIP2, with_dirs=False)
+    raw = bytearray(open(p("zip_bzip2_corrupt.zip"), "rb").read())
+    raw[raw.rfind(b"BZh") + 30] ^= 0x55
+    open(p("zip_bzip2_corrupt.zip"), "wb").write(raw)
+    manifest(p("zip_bzip2_corrupt.zip"), "stopped", {}, "damaged bzip2 data must never be cut")
+
+    # LZMA (method 14): with an end marker, stream-written, and a damaged stream
+    write_zip(p("zip_lzma.zip"), bzfiles, zipfile.ZIP_LZMA)
+    manifest(p("zip_lzma.zip"), "completed", bzfiles)
+    write_zip_stream(p("zip_lzma_stream.zip"), bzfiles, compress=zipfile.ZIP_LZMA)
+    manifest(p("zip_lzma_stream.zip"), "completed", bzfiles)
+    write_zip(p("zip_lzma_corrupt.zip"), small, zipfile.ZIP_LZMA, with_dirs=False)
+    raw = bytearray(open(p("zip_lzma_corrupt.zip"), "rb").read())
+    j = raw.rfind(b"PK\x03\x04")
+    raw[j + 30 + len("dir3/last.txt") + 20] ^= 0x55
+    open(p("zip_lzma_corrupt.zip"), "wb").write(raw)
+    manifest(p("zip_lzma_corrupt.zip"), "stopped", {}, "damaged LZMA data must never be cut")
 
     # TAR family
     tfiles = dict(small)

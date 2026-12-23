@@ -757,9 +757,9 @@ namespace ChopUnpack.Core
                 {
                     if ((flags & 0x0001) != 0 || (flags & 0x0040) != 0)
                         throw new ChopException("This ZIP archive contains encrypted files, which is not supported.");
-                    if (method != 0 && method != 8)
+                    if (!ZipMethods.IsSupported(method))
                         throw new ChopException("This ZIP archive uses an unsupported compression method (" + method
-                            + "). Supported ZIP methods: Store (0) and Deflate (8).");
+                            + "). Supported ZIP methods: " + ZipMethods.SupportedList + ".");
                 }
 
                 if (hasDescriptor && !isDir)
@@ -807,15 +807,14 @@ namespace ChopUnpack.Core
                         long mc, mu;
                         uint mcrc;
                         bool found;
-                        if (method == 8)
-                        {
-                            fs.Position = dataStart;
-                            found = InflateStream.Measure(new BoundedStream(fs, dataStart, len - dataStart), false, out mc, out mu, out mcrc);
-                        }
-                        else
+                        if (method == 0)
                         {
                             found = ScanStoredDescriptor(fs, dataStart, len, out mc, out mcrc);
                             mu = mc;
+                        }
+                        else
+                        {
+                            found = ZipMethods.Measure(method, fs, dataStart, len, out mc, out mu, out mcrc);
                         }
                         if (!found || dataStart + mc > len || !MatchDescriptor(fs, dataStart + mc, len, mcrc, mc, mu, zip64, out descLen))
                             throw new ChopException("ZIP entry \"" + name + "\" is stream-written and its end could not be confirmed, "
