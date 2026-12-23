@@ -145,7 +145,7 @@ def main():
     for n in names:
         print("testing", n)
         test_basic(ctx, arcdir, n)
-    for n in ["zip_store.zip", "zip_deflate.zip", "tar_gnu.tar", "rar4_store.rar", "rar5_store.rar", "iso_joliet.iso", "iso_plain.iso"]:
+    for n in ["zip_store.zip", "zip_deflate.zip", "zip_stream.zip", "zip_stream_store.zip", "zip_stream_mixed.zip", "zip_stream_zip64.zip", "tar_gnu.tar", "rar4_store.rar", "rar5_store.rar", "iso_joliet.iso", "iso_plain.iso"]:
         print("resume", n)
         test_resume(ctx, arcdir, n)
     for n in ["zip_deflate.zip", "rar5_store.rar"]:

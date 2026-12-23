@@ -90,13 +90,26 @@ class NoSeek(io.RawIOBase):
         return self.buf.tell()
 
 
-def write_zip_stream(path, files):
+def write_zip_stream(path, files, compress=zipfile.ZIP_DEFLATED, zip64=False, mixed=False, with_dirs=True):
+    """A ZIP written to a pipe-like target: sizes and CRC only in data descriptors (what macOS Compress produces)."""
     ns = NoSeek()
-    with zipfile.ZipFile(ns, "w", compression=zipfile.ZIP_DEFLATED) as z:
-        for name, data in files.items():
-            z.writestr(name, data)
+    with zipfile.ZipFile(ns, "w", compression=zipfile.ZIP_STORED) as z:
+        if with_dirs:
+            for d in dirs_of(files):
+                zi = zipfile.ZipInfo(d + "/", date_time=(2026, 1, 2, 3, 4, 6))
+                z.writestr(zi, b"")
+        for i, (name, data) in enumerate(files.items()):
+            ct = compress
+            if mixed:
+                ct = zipfile.ZIP_DEFLATED if i % 2 else zipfile.ZIP_STORED
+            zi = zipfile.ZipInfo(name, date_time=(2026, 1, 2, 3, 4, 6))
+            zi.compress_type = ct
+            with z.open(zi, "w", force_zip64=zip64) as w:
+                w.write(data)
+    raw = ns.buf.getvalue()
     with open(path, "wb") as fh:
-        fh.write(ns.buf.getvalue())
+        fh.write(raw)
+    return raw
 
 
 # --------------------------------------------------------------------------- TAR
@@ -369,8 +382,20 @@ def main(out):
     manifest(p("zip64_store.zip"), "completed", small)
     write_zip(p("zip64_deflate.zip"), small, zipfile.ZIP_DEFLATED, zip64=True)
     manifest(p("zip64_deflate.zip"), "completed", small)
-    write_zip_stream(p("zip_stream.zip"), small)
-    manifest(p("zip_stream.zip"), "stopped", {}, "streamed zip must be refused untouched")
+    for nm, kw in (("zip_stream.zip", {}),
+                   ("zip_stream_store.zip", {"compress": zipfile.ZIP_STORED}),
+                   ("zip_stream_mixed.zip", {"mixed": True}),
+                   ("zip_stream_zip64.zip", {"zip64": True}),
+                   ("zip_stream_nodirs.zip", {"with_dirs": False})):
+        raw = write_zip_stream(p(nm), files, **kw)
+        assert raw[6] & 0x08 or raw[6:8] != b"\x00\x00", nm   # first local header must announce a data descriptor
+        manifest(p(nm), "completed", files)
+    # a stream-written ZIP whose data descriptor disagrees with the index must be refused untouched
+    raw = bytearray(write_zip_stream(p("zip_stream_baddesc.zip"), small))
+    i = raw.find(b"PK\x07\x08")
+    raw[i + 4] ^= 0xFF
+    open(p("zip_stream_baddesc.zip"), "wb").write(raw)
+    manifest(p("zip_stream_baddesc.zip"), "stopped", {}, "descriptor disagrees with the index: refused untouched")
     write_zip(p("zip_traversal.zip"), small, zipfile.ZIP_STORED, extra_entries={"../evil.txt": b"evil"})
     manifest(p("zip_traversal.zip"), "stopped", {}, "path traversal must be refused untouched")
 

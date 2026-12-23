@@ -26,6 +26,9 @@ namespace ChopUnpack.Core
 
         public bool IsDeflate;
 
+        /// <summary>ZIP compression method (0 = Store, 8 = Deflate, ...). Unused for other formats.</summary>
+        public int Method;
+
         public bool HasCrc;
         public uint Crc;
 

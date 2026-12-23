@@ -440,11 +440,249 @@ namespace ChopUnpack.Core
 
         // ------------------------------------------------------------------ ZIP / ZIP64
 
+
+        private sealed class CdEntry
+        {
+            public string Name;
+            public int Flags, Method;
+            public uint Crc;
+            public long Comp, Unc;
+        }
+
+        /// <summary>
+        /// Reads the ZIP central directory (the index at the end of the archive) when it is still there.
+        /// Returns local-header-offset -> entry, or null when there is no usable index
+        /// (for example after an earlier run already cut it off the archive).
+        /// </summary>
+        private static Dictionary<long, CdEntry> ReadZipCentral(Stream fs, long len, Encoding cp437)
+        {
+            try
+            {
+                if (len < 22) return null;
+                int tail = (int)Math.Min(len, 22 + 65535 + 20);
+                fs.Position = len - tail;
+                byte[] buf = ReadFully(fs, tail);
+                int e = -1;
+                for (int i = tail - 22; i >= 0; i--)
+                {
+                    if (buf[i] == 0x50 && buf[i + 1] == 0x4B && buf[i + 2] == 0x05 && buf[i + 3] == 0x06
+                        && i + 22 + (buf[i + 20] | (buf[i + 21] << 8)) == tail) { e = i; break; }
+                }
+                if (e < 0) return null;
+
+                long cdSize = BitConverter.ToUInt32(buf, e + 12);
+                long cdOff = BitConverter.ToUInt32(buf, e + 16);
+                if (cdSize == 0xFFFFFFFFL || cdOff == 0xFFFFFFFFL || BitConverter.ToUInt16(buf, e + 10) == 0xFFFF)
+                {
+                    if (e < 20 || BitConverter.ToUInt32(buf, e - 20) != 0x07064B50) return null;
+                    long z64 = BitConverter.ToInt64(buf, e - 20 + 8);
+                    if (z64 < 0 || z64 + 56 > len) return null;
+                    fs.Position = z64;
+                    byte[] zb = ReadFully(fs, 56);
+                    if (BitConverter.ToUInt32(zb, 0) != 0x06064B50) return null;
+                    cdSize = BitConverter.ToInt64(zb, 40);
+                    cdOff = BitConverter.ToInt64(zb, 48);
+                }
+                if (cdOff < 0 || cdSize <= 0 || cdSize > int.MaxValue || cdOff + cdSize > len) return null;
+
+                fs.Position = cdOff;
+                byte[] cd = ReadFully(fs, (int)cdSize);
+                Dictionary<long, CdEntry> map = new Dictionary<long, CdEntry>();
+                int p = 0;
+                while (p + 46 <= cd.Length)
+                {
+                    if (BitConverter.ToUInt32(cd, p) != 0x02014B50) break;
+                    CdEntry ce = new CdEntry();
+                    ce.Flags = BitConverter.ToUInt16(cd, p + 8);
+                    ce.Method = BitConverter.ToUInt16(cd, p + 10);
+                    ce.Crc = BitConverter.ToUInt32(cd, p + 16);
+                    uint comp32 = BitConverter.ToUInt32(cd, p + 20);
+                    uint unc32 = BitConverter.ToUInt32(cd, p + 24);
+                    int nl = BitConverter.ToUInt16(cd, p + 28);
+                    int xl = BitConverter.ToUInt16(cd, p + 30);
+                    int cl = BitConverter.ToUInt16(cd, p + 32);
+                    uint off32 = BitConverter.ToUInt32(cd, p + 42);
+                    if (p + 46 + nl + xl + cl > cd.Length) return null;
+                    ce.Comp = comp32;
+                    ce.Unc = unc32;
+                    long local = off32;
+                    ce.Name = (ce.Flags & 0x0800) != 0
+                        ? Encoding.UTF8.GetString(cd, p + 46, nl)
+                        : DecodeName(cd, p + 46, nl, cp437);
+
+                    int ep = p + 46 + nl;
+                    int eend = ep + xl;
+                    while (ep + 4 <= eend)
+                    {
+                        int id = cd[ep] | (cd[ep + 1] << 8);
+                        int sz = cd[ep + 2] | (cd[ep + 3] << 8);
+                        if (id == 0x0001)
+                        {
+                            int q = ep + 4;
+                            int lim = Math.Min(eend, ep + 4 + sz);
+                            if (unc32 == 0xFFFFFFFFu && q + 8 <= lim) { ce.Unc = BitConverter.ToInt64(cd, q); q += 8; }
+                            if (comp32 == 0xFFFFFFFFu && q + 8 <= lim) { ce.Comp = BitConverter.ToInt64(cd, q); q += 8; }
+                            if (off32 == 0xFFFFFFFFu && q + 8 <= lim) { local = BitConverter.ToInt64(cd, q); }
+                            break;
+                        }
+                        ep += 4 + sz;
+                    }
+                    if (!map.ContainsKey(local)) map[local] = ce;
+                    p += 46 + nl + xl + cl;
+                }
+                return map.Count == 0 ? null : map;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        private static byte[] ReadFully(Stream s, int count)
+        {
+            byte[] b = new byte[count];
+            int got = 0;
+            while (got < count)
+            {
+                int n = s.Read(b, got, count - got);
+                if (n <= 0) throw new EndOfStreamException();
+                got += n;
+            }
+            return b;
+        }
+
+        private static bool IsZipSignature(uint v)
+        {
+            return v == 0x04034B50 || v == 0x02014B50 || v == 0x06054B50 || v == 0x06064B50 || v == 0x08064B50 || v == 0x05054B50;
+        }
+
+        /// <summary>
+        /// Checks for a data descriptor at <paramref name="at"/> that carries exactly these values.
+        /// A descriptor with 4-byte sizes and one with 8-byte sizes can look alike when a size is small, so the form
+        /// that is followed by the next ZIP record (or the end of the file) wins.
+        /// </summary>
+        private static bool MatchDescriptor(Stream fs, long at, long len, uint crc, long comp, long unc, bool zip64Hint, out long descLen)
+        {
+            descLen = 0;
+            if (at + 12 > len) return false;
+            fs.Position = at;
+            byte[] d = new byte[(int)Math.Min(32, len - at)];
+            int got = 0;
+            while (got < d.Length)
+            {
+                int n = fs.Read(d, got, d.Length - got);
+                if (n <= 0) break;
+                got += n;
+            }
+            bool sig = got >= 4 && BitConverter.ToUInt32(d, 0) == 0x08074B50;
+            List<int> cands = new List<int>();   // candidate descriptor lengths
+            int[] starts = sig ? new int[] { 4, 0 } : new int[] { 0 };
+            foreach (int s0 in starts)
+            {
+                bool m32 = got >= s0 + 12 && BitConverter.ToUInt32(d, s0) == crc
+                    && BitConverter.ToUInt32(d, s0 + 4) == comp && BitConverter.ToUInt32(d, s0 + 8) == unc;
+                bool m64 = got >= s0 + 20 && BitConverter.ToUInt32(d, s0) == crc
+                    && BitConverter.ToInt64(d, s0 + 4) == comp && BitConverter.ToInt64(d, s0 + 12) == unc;
+                if (zip64Hint)
+                {
+                    if (m64) cands.Add(s0 + 20);
+                    if (m32) cands.Add(s0 + 12);
+                }
+                else
+                {
+                    if (m32) cands.Add(s0 + 12);
+                    if (m64) cands.Add(s0 + 20);
+                }
+            }
+            if (cands.Count == 0) return false;
+            foreach (int c in cands)
+            {
+                long end = at + c;
+                if (end == len) { descLen = c; return true; }
+                if (end + 4 <= len)
+                {
+                    fs.Position = end;
+                    byte[] nb = new byte[4];
+                    if (fs.Read(nb, 0, 4) == 4 && IsZipSignature(BitConverter.ToUInt32(nb, 0))) { descLen = c; return true; }
+                }
+            }
+            descLen = cands[0];
+            return true;
+        }
+
+        /// <summary>
+        /// Finds the end of a Stored entry whose size is only in its data descriptor, by looking for a descriptor
+        /// that carries a size equal to the distance and a CRC-32 that matches the bytes in between.
+        /// </summary>
+        private static bool ScanStoredDescriptor(Stream fs, long dataStart, long len, out long size, out uint crc)
+        {
+            size = 0;
+            crc = 0;
+            const int chunk = 1 << 20;
+            byte[] buf = new byte[chunk + 24];
+            long pos = dataStart;
+            uint running = Crc32.Seed;     // CRC of [dataStart, crcPos)
+            long crcPos = dataStart;
+            while (pos + 16 <= len)
+            {
+                fs.Position = pos;
+                int want = (int)Math.Min(buf.Length, len - pos);
+                int got = 0;
+                while (got < want)
+                {
+                    int n = fs.Read(buf, got, want - got);
+                    if (n <= 0) break;
+                    got += n;
+                }
+                for (int i = 0; i + 4 <= got; i++)
+                {
+                    if (buf[i] != 0x50 || buf[i + 1] != 0x4B || buf[i + 2] != 0x07 || buf[i + 3] != 0x08) continue;
+                    long cand = pos + i;
+                    long dist = cand - dataStart;
+                    if (i + 16 > got) break; // not enough bytes in this window; re-read from here next round
+                    uint dcrc = BitConverter.ToUInt32(buf, i + 4);
+                    long dcomp = BitConverter.ToUInt32(buf, i + 8);
+                    long dunc = BitConverter.ToUInt32(buf, i + 12);
+                    bool sizesOk = dcomp == dist && dunc == dist;
+                    if (!sizesOk && i + 24 <= got)
+                    {
+                        dcomp = BitConverter.ToInt64(buf, i + 8);
+                        dunc = BitConverter.ToInt64(buf, i + 16);
+                        sizesOk = dcomp == dist && dunc == dist;
+                    }
+                    if (!sizesOk) continue;
+
+                    // bring the running CRC up to the candidate and compare
+                    fs.Position = crcPos;
+                    byte[] cb = new byte[1 << 16];
+                    long left = cand - crcPos;
+                    while (left > 0)
+                    {
+                        int n = fs.Read(cb, 0, (int)Math.Min(cb.Length, left));
+                        if (n <= 0) return false;
+                        running = Crc32.Update(running, cb, 0, n);
+                        left -= n;
+                    }
+                    crcPos = cand;
+                    if ((running ^ 0xFFFFFFFFu) == dcrc)
+                    {
+                        size = dist;
+                        crc = dcrc;
+                        return true;
+                    }
+                }
+                if (got < want) break;
+                pos += Math.Max(1, got - 24);
+            }
+            return false;
+        }
+
         private static void ParseZip(Stream fs, ArchiveMap map)
         {
             long len = fs.Length;
             BinaryReader br = new BinaryReader(fs);
             Encoding cp437 = Cp437();
+            Dictionary<long, CdEntry> cd = ReadZipCentral(fs, len, cp437);
             long pos = 0;
             while (true)
             {
@@ -510,30 +748,96 @@ namespace ChopUnpack.Core
                 if (compSize < 0 || uncompSize < 0 || (comp32 == 0xFFFFFFFFu && !zip64))
                     throw new ChopException("ZIP entry \"" + name + "\" has inconsistent ZIP64 sizes.");
 
-                if (dataStart + compSize > len) break;
-
                 bool isDir = name.EndsWith("/", StringComparison.Ordinal) || name.EndsWith("\\", StringComparison.Ordinal);
                 bool hasDescriptor = (flags & 0x0008) != 0;
-                long next = dataStart + compSize;
                 uint crc = headerCrc;
+                long next;
 
-                if (hasDescriptor)
+                if (!isDir)
                 {
-                    // optional signature, CRC, then two sizes (4 bytes each, or 8 bytes each for ZIP64)
-                    if (next + 4 > len) break;
-                    fs.Position = next;
-                    uint maybeSig = br.ReadUInt32();
-                    long descLen = 4 + 4 + (zip64 ? 16 : 8);
-                    long descCrcAt = next;
-                    if (maybeSig == 0x08074B50)
+                    if ((flags & 0x0001) != 0 || (flags & 0x0040) != 0)
+                        throw new ChopException("This ZIP archive contains encrypted files, which is not supported.");
+                    if (method != 0 && method != 8)
+                        throw new ChopException("This ZIP archive uses an unsupported compression method (" + method
+                            + "). Supported ZIP methods: Store (0) and Deflate (8).");
+                }
+
+                if (hasDescriptor && !isDir)
+                {
+                    // Sizes and CRC live after the data ("stream-written" ZIP, for example made by macOS Compress).
+                    // Never trust a guess: every value must be confirmed twice before any byte is cut.
+                    bool headerHasSizes = compSize != 0 && !(method == 8 && uncompSize == 0 && compSize > 2);
+                    CdEntry cde = null;
+                    if (cd != null) cd.TryGetValue(pos, out cde);
+                    long descLen;
+
+                    if (cde != null)
                     {
-                        descLen += 4;
-                        descCrcAt = next + 4;
+                        if (!string.Equals(cde.Name, name, StringComparison.Ordinal) || cde.Method != method)
+                            throw new ChopException("ZIP entry \"" + name + "\" does not match the archive's index. Stopping without touching the archive.");
+                        compSize = cde.Comp;
+                        uncompSize = cde.Unc;
+                        crc = cde.Crc;
+                        if (dataStart + compSize > len) break;
+                        if (!MatchDescriptor(fs, dataStart + compSize, len, crc, compSize, uncompSize, zip64, out descLen))
+                            throw new ChopException("ZIP entry \"" + name + "\" has a size or CRC that disagrees with its data descriptor. Stopping without touching the archive.");
+                        next = dataStart + compSize + descLen;
                     }
-                    if (next + descLen > len) break;
-                    fs.Position = descCrcAt;
-                    crc = br.ReadUInt32();
-                    next += descLen;
+                    else if (headerHasSizes)
+                    {
+                        if (dataStart + compSize > len) break;
+                        // sizes are in the header; take the CRC from the descriptor
+                        long at = dataStart + compSize;
+                        if (at + 4 > len) break;
+                        fs.Position = at;
+                        uint maybeSig = br.ReadUInt32();
+                        long dl = 4 + 4 + (zip64 ? 16 : 8);
+                        long crcAt = at;
+                        if (maybeSig == 0x08074B50) { dl += 4; crcAt = at + 4; }
+                        if (at + dl > len) break;
+                        fs.Position = crcAt;
+                        crc = br.ReadUInt32();
+                        next = at + dl;
+                        if (method == 0 && uncompSize != compSize)
+                            throw new ChopException("ZIP entry \"" + name + "\" is inconsistent (stored size differs from its real size).");
+                    }
+                    else
+                    {
+                        // No index to ask (an earlier run already cut it off): find the end of the data by reading it.
+                        long mc, mu;
+                        uint mcrc;
+                        bool found;
+                        if (method == 8)
+                        {
+                            fs.Position = dataStart;
+                            found = InflateStream.Measure(new BoundedStream(fs, dataStart, len - dataStart), false, out mc, out mu, out mcrc);
+                        }
+                        else
+                        {
+                            found = ScanStoredDescriptor(fs, dataStart, len, out mc, out mcrc);
+                            mu = mc;
+                        }
+                        if (!found || dataStart + mc > len || !MatchDescriptor(fs, dataStart + mc, len, mcrc, mc, mu, zip64, out descLen))
+                            throw new ChopException("ZIP entry \"" + name + "\" is stream-written and its end could not be confirmed, "
+                                + "so file boundaries cannot be determined safely. Stopping without touching the archive.");
+                        compSize = mc;
+                        uncompSize = mu;
+                        crc = mcrc;
+                        next = dataStart + mc + descLen;
+                    }
+                }
+                else
+                {
+                    if (dataStart + compSize > len) break;
+                    next = dataStart + compSize;
+                    if (hasDescriptor)
+                    {
+                        // directory entries: skip an all-zero descriptor when one is present
+                        long dl;
+                        if (MatchDescriptor(fs, next, len, 0, 0, 0, zip64, out dl)) next += dl;
+                    }
+                    if (!isDir && method == 0 && uncompSize != compSize)
+                        throw new ChopException("ZIP entry \"" + name + "\" is inconsistent (stored size differs from its real size).");
                 }
 
                 if (isDir)
@@ -542,21 +846,6 @@ namespace ChopUnpack.Core
                 }
                 else
                 {
-                    if ((flags & 0x0001) != 0 || (flags & 0x0040) != 0)
-                        throw new ChopException("This ZIP archive contains encrypted files, which is not supported.");
-                    if (method != 0 && method != 8)
-                        throw new ChopException("This ZIP archive uses an unsupported compression method (" + method
-                            + "). Supported ZIP methods: Store (0) and Deflate (8).");
-                    if (hasDescriptor && (compSize == 0 || (method == 8 && uncompSize == 0 && compSize > 2)))
-                        throw new ChopException("This ZIP archive was written as a stream (sizes only in data descriptors), "
-                            + "so file boundaries cannot be determined safely.");
-                    if (method == 0)
-                    {
-                        if (hasDescriptor && uncompSize == 0) uncompSize = compSize;
-                        if (uncompSize != compSize)
-                            throw new ChopException("ZIP entry \"" + name + "\" is inconsistent (stored size differs from its real size).");
-                    }
-
                     ArchiveBlock b = new ArchiveBlock();
                     b.Name = name;
                     b.BlockStart = pos;
@@ -564,6 +853,7 @@ namespace ChopUnpack.Core
                     b.DataLength = compSize;
                     b.UnpLength = uncompSize;
                     b.IsDeflate = method == 8;
+                    b.Method = method;
                     b.HasCrc = true;
                     b.Crc = crc;
                     map.Blocks.Add(b);

@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - "v*-dev"
     tags:
       - "v*"       # one release with the Windows exe and the macOS zips
   pull_request:
