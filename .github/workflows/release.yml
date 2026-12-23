@@ -91,23 +91,6 @@ jobs:
           ls -la dist
           cat dist/*.sha256
 
-      - name: Diagnostics - what tmutil prints (the app parses this to warn about snapshots)
-        run: |
-          echo "exit code check:"; /usr/bin/tmutil listlocalsnapshots / ; echo "exit=$?"
-          sw_vers
-          df -h / | tail -2
-          diskutil info / | grep -iE "file system|case" || true
-
-      - name: Diagnostics - what is inside the app (sizes)
-        run: |
-          for rid in osx-arm64 osx-x64; do
-            echo "=== $rid total:"; du -sk "stage/$rid/ChopUnpack.app" | awk '{printf "%.1f MB\n", $1/1024}'
-            echo "--- 12 biggest files:"
-            find "stage/$rid/ChopUnpack.app" -type f -exec stat -f "%z %N" {} + | sort -rn | head -12 | awk '{printf "%7.1f MB  %s\n", $1/1048576, $2}' | sed "s#stage/$rid/ChopUnpack.app/Contents/MacOS/##"
-            echo "--- count of .dll files and their total:"
-            find "stage/$rid/ChopUnpack.app" -name "*.dll" -exec stat -f "%z" {} + | awk '{n++; s+=$1} END {printf "%d files, %.1f MB\n", n, s/1048576}'
-          done
-
       - name: Self-test - the shipped (trimmed) app extracts files correctly
         run: stage/osx-arm64/ChopUnpack.app/Contents/MacOS/ChopUnpack --selftest
 
