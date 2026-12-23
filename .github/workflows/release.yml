@@ -5,8 +5,7 @@ on:
     branches:
       - main
     tags:
-      - "v*"       # Windows release (ChopUnpack.exe)
-      - "mac-v*"   # macOS release (the .app zips only; leaves the Windows release untouched)
+      - "v*"       # one release with the Windows exe and the macOS zips
   pull_request:
   workflow_dispatch:
 
@@ -66,8 +65,7 @@ jobs:
       - name: Work out version
         id: ver
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/mac-v* ]]; then v="${GITHUB_REF_NAME#mac-v}";
-          elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF_NAME#v}";
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF_NAME#v}";
           else v="$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' src/ChopUnpack.Mac/ChopUnpack.Mac.csproj | head -1)"; fi
           echo "version=$v" >> "$GITHUB_OUTPUT"
 
@@ -154,24 +152,3 @@ jobs:
         with:
           files: release-files/*
           generate_release_notes: true
-
-  release-mac:
-    name: release-mac
-    if: startsWith(github.ref, 'refs/tags/mac-v')
-    needs: [build-mac]
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/download-artifact@v6
-        with:
-          name: ChopUnpack-macOS
-          path: release-files
-
-      - run: ls -la release-files
-
-      - name: Publish macOS release
-        uses: softprops/action-gh-release@v2
-        with:
-          name: ChopUnpack for macOS ${{ github.ref_name }}
-          files: release-files/*
-          generate_release_notes: true
-          make_latest: false
