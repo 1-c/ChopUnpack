@@ -33,7 +33,7 @@ To extract a 200 GB archive, you normally need 200 GB of free space for the extr
 Everything is on the [Releases](../../releases) page:
 
 * **Windows:** `ChopUnpack.exe`
-* **macOS:** `ChopUnpack-macOS-arm64.zip` for Apple silicon (M1 and newer) and `ChopUnpack-macOS-Intel-x64.zip` for Intel Macs. See [macOS](#macos) for the first-launch steps.
+* **macOS:** `ChopUnpack-v1.0.0-macOS-AppleSilicon.zip` for Apple silicon (M1 and newer) and `ChopUnpack-v1.0.0-macOS-Intel.zip` for Intel Macs (the version in the file name matches the release). See [macOS](#macos) for the first-launch steps.
 
 Both are built from this source by GitHub Actions, and each file has a SHA-256 checksum next to it so you can [verify your download](#verify-your-download).
 
@@ -76,7 +76,7 @@ At no point does the archive and a full copy of its contents exist together. The
 
 Needs macOS 13 or newer. The app includes everything it needs, so there is nothing else to install. It is the same extraction engine as the Windows version, and the same end-to-end tests run on a real Mac in GitHub Actions for every change.
 
-1. Download the zip that matches your Mac: **Apple menu → About This Mac**. If it says *Chip: Apple M…* use `arm64`; if it says *Processor: Intel* use `x64`.
+1. Download the zip that matches your Mac: **Apple menu → About This Mac**. If it says *Chip: Apple M…* use the `AppleSilicon` zip; if it says *Processor: Intel* use the `Intel` zip.
 2. Unzip it and drag **ChopUnpack.app** to Applications (or anywhere).
 3. **First launch:** the app is not notarized by Apple (that needs a paid developer account), so macOS blocks it the first time.
    * **macOS 15 (Sequoia) and later:** try to open it once, then go to **System Settings → Privacy & Security**, scroll down, and click **Open Anyway**.
@@ -113,7 +113,7 @@ certutil -hashfile ChopUnpack.exe SHA256
 
 macOS:
 ```
-shasum -a 256 ChopUnpack-macOS-arm64.zip
+shasum -a 256 ChopUnpack-v1.0.0-macOS-AppleSilicon.zip
 ```
 
 ## Notes
