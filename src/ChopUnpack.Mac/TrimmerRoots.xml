@@ -1,0 +1,28 @@
+<!--
+  Keeps the window toolkit and graphics libraries exactly as shipped when the build removes unused parts of .NET.
+  Only .NET's own libraries get trimmed. (Assemblies that are not part of the app are simply ignored.)
+-->
+<linker>
+  <assembly fullname="Avalonia" preserve="all" />
+  <assembly fullname="Avalonia.Base" preserve="all" />
+  <assembly fullname="Avalonia.Controls" preserve="all" />
+  <assembly fullname="Avalonia.DesignerSupport" preserve="all" />
+  <assembly fullname="Avalonia.Desktop" preserve="all" />
+  <assembly fullname="Avalonia.Dialogs" preserve="all" />
+  <assembly fullname="Avalonia.FreeDesktop" preserve="all" />
+  <assembly fullname="Avalonia.Markup" preserve="all" />
+  <assembly fullname="Avalonia.Markup.Xaml" preserve="all" />
+  <assembly fullname="Avalonia.Metal" preserve="all" />
+  <assembly fullname="Avalonia.MicroCom" preserve="all" />
+  <assembly fullname="Avalonia.Native" preserve="all" />
+  <assembly fullname="Avalonia.OpenGL" preserve="all" />
+  <assembly fullname="Avalonia.Skia" preserve="all" />
+  <assembly fullname="Avalonia.Themes.Fluent" preserve="all" />
+  <assembly fullname="Avalonia.Vulkan" preserve="all" />
+  <assembly fullname="Avalonia.Win32" preserve="all" />
+  <assembly fullname="Avalonia.X11" preserve="all" />
+  <assembly fullname="SkiaSharp" preserve="all" />
+  <assembly fullname="HarfBuzzSharp" preserve="all" />
+  <assembly fullname="MicroCom.Runtime" preserve="all" />
+  <assembly fullname="Tmds.DBus.Protocol" preserve="all" />
+</linker>

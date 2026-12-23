@@ -19,7 +19,21 @@
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <!-- The extraction engine is shared with the Windows app. -->
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+
+    <!-- Size: drop the parts of .NET the app never reaches (about half the download). Pass -p:NoTrim=true to turn it off.
+         "partial" trims only .NET's own libraries; the window toolkit is kept whole (TrimmerRoots.xml). -->
+    <PublishTrimmed Condition="'$(NoTrim)' != 'true'">true</PublishTrimmed>
+    <TrimMode>partial</TrimMode>
+    <SuppressTrimAnalysisWarnings>true</SuppressTrimAnalysisWarnings>
+    <TrimmerSingleWarn>true</TrimmerSingleWarn>
+    <EventSourceSupport>false</EventSourceSupport>
+    <DebuggerSupport>false</DebuggerSupport>
+    <MetadataUpdaterSupport>false</MetadataUpdaterSupport>
   </PropertyGroup>
+
+  <ItemGroup>
+    <TrimmerRootDescriptor Include="TrimmerRoots.xml" />
+  </ItemGroup>
 
   <ItemGroup>
     <Compile Include="*.cs" />

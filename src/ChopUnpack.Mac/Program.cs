@@ -50,6 +50,7 @@ namespace ChopUnpack.Mac
         [STAThread]
         public static int Main(string[] args)
         {
+            if (args.Length == 1 && args[0] == "--selftest") return SelfTest.Run();
             return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
         }
 

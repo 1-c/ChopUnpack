@@ -19,6 +19,9 @@ cp -R "$PUBLISH_DIR"/. "$APP/Contents/MacOS/"
 cp "$ICNS" "$APP/Contents/Resources/ChopUnpack.icns"
 chmod +x "$APP/Contents/MacOS/ChopUnpack"
 
+# Debugger/crash-dump helpers that the app never loads (about 3 MB).
+rm -f "$APP/Contents/MacOS/libmscordaccore.dylib" "$APP/Contents/MacOS/libmscordbi.dylib"
+
 # Info.plist wants a plain numeric version (1.2.3); strip any "-suffix"
 PLIST_VERSION="${VERSION%%-*}"
 

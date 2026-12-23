@@ -110,6 +110,9 @@ jobs:
             find "stage/$rid/ChopUnpack.app" -name "*.dll" -exec stat -f "%z" {} + | awk '{n++; s+=$1} END {printf "%d files, %.1f MB\n", n, s/1048576}'
           done
 
+      - name: Self-test - the shipped (trimmed) app extracts files correctly
+        run: stage/osx-arm64/ChopUnpack.app/Contents/MacOS/ChopUnpack --selftest
+
       - name: Smoke test - the app must start and stay running
         run: |
           set -u

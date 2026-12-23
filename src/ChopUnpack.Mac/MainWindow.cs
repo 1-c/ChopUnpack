@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Threading;
@@ -178,7 +179,11 @@ namespace ChopUnpack.Mac
             TextBlock footer = new TextBlock();
             footer.Text = "ChopUnpack " + AppInfo.Version + "  -  " + AppInfo.Copyright + "  -  MIT License  -  " + AppInfo.Url;
             footer.FontSize = 11;
-            footer.Opacity = 0.7;
+            footer.Foreground = Brushes.CornflowerBlue;
+            footer.TextDecorations = TextDecorations.Underline;
+            footer.Cursor = new Cursor(StandardCursorType.Hand);
+            ToolTip.SetTip(footer, "Open https://" + AppInfo.Url + " in your browser");
+            footer.PointerPressed += delegate { OpenInBrowser("https://" + AppInfo.Url); };
 
             Grid root = new Grid();
             root.Margin = new Thickness(16);
@@ -191,6 +196,19 @@ namespace ChopUnpack.Mac
                 root.Children.Add(rows[i]);
             }
             return root;
+        }
+
+        private static void OpenInBrowser(string url)
+        {
+            try
+            {
+                ProcessStartInfo psi = new ProcessStartInfo("/usr/bin/open");
+                psi.ArgumentList.Add(url);
+                psi.UseShellExecute = false;
+                psi.CreateNoWindow = true;
+                using (Process.Start(psi)) { }
+            }
+            catch (Exception) { }
         }
 
         private static void AddPathRow(Grid grid, int row, string label, TextBox box, Button browse)
