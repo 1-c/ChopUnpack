@@ -83,11 +83,11 @@ jobs:
           VERSION="${{ steps.ver.outputs.version }}"
           mkdir -p dist
           for rid in osx-arm64 osx-x64; do
-            arch="${rid#osx-}"
+            case "$rid" in osx-arm64) label=AppleSilicon ;; osx-x64) label=Intel ;; esac
             dotnet publish src/ChopUnpack.Mac/ChopUnpack.Mac.csproj -c Release -r "$rid" --self-contained true -p:Version="$VERSION" -o "publish/$rid"
             mkdir -p "stage/$rid"
             packaging/mac/make_app.sh "publish/$rid" "stage/$rid/ChopUnpack.app" "$VERSION" packaging/mac/ChopUnpack.icns
-            (cd "stage/$rid" && ditto -c -k --keepParent ChopUnpack.app "../../dist/ChopUnpack-macOS-$arch.zip")
+            (cd "stage/$rid" && ditto -c -k --keepParent ChopUnpack.app "../../dist/ChopUnpack-v$VERSION-macOS-$label.zip")
           done
           (cd dist && for z in *.zip; do shasum -a 256 "$z" > "$z.sha256"; done)
           ls -la dist
