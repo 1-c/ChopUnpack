@@ -118,7 +118,8 @@ namespace ChopUnpack.Core
                     return;
                 }
 
-                List<PlanItem> items = BuildPlan(map, destRoot);
+                bool caseInsensitive = PathSafety.IsCaseInsensitive(destRoot);
+                List<PlanItem> items = BuildPlan(map, destRoot, caseInsensitive);
                 res.Total = items.Count;
 
                 long largest = 0;
@@ -135,8 +136,8 @@ namespace ChopUnpack.Core
                 Say(LogLevel.Info, "Largest unpacked file: " + largestName + " (" + Fmt.Bytes(largest) + ")");
                 Say(LogLevel.Info, "Free space on the destination drive: " + Fmt.Bytes(free0));
 
-                string archiveRoot = Path.GetPathRoot(archivePath) ?? "";
-                string destDriveRoot = Path.GetPathRoot(destRoot) ?? "";
+                string archiveRoot = DiskSpace.MountPointOf(archivePath);
+                string destDriveRoot = DiskSpace.MountPointOf(destRoot);
                 if (!string.Equals(archiveRoot, destDriveRoot, PathSafety.PathComparison))
                     Say(LogLevel.Warning, "The destination is on a different drive than the archive. Cutting files off the archive frees space on the "
                         + "archive's drive, not on the destination, so the destination must be able to hold everything.");
@@ -148,6 +149,7 @@ namespace ChopUnpack.Core
 
                 byte[] buffer = new byte[8 * 1024 * 1024];
                 long doneBytes = 0;
+                bool warnedNoSpaceGain = false;
                 Action<long, long> overall = OverallProgress;
                 if (overall != null) overall(0, totalBytes);
 
@@ -190,8 +192,10 @@ namespace ChopUnpack.Core
                     }
 
                     // Never cut below data that has not been extracted yet.
+                    long cutBytes = 0;
                     if (it.ChopTo < fs.Length)
                     {
+                        cutBytes = fs.Length - it.ChopTo;
                         fs.SetLength(it.ChopTo);
                         fs.Flush(true);
                     }
@@ -200,6 +204,16 @@ namespace ChopUnpack.Core
                     if (!it.Skip)
                     {
                         long freeAfterChop = FreeSpaceProvider(destRoot);
+
+                        // Space should come back right away. If it clearly does not (snapshots such as Time Machine
+                        // local snapshots on macOS, or shadow copies on Windows, keep the old data alive), say so once.
+                        if (!warnedNoSpaceGain && cutBytes >= 256L * 1024 * 1024 && freeAfterChop - freeAfterExtract < cutBytes / 4)
+                        {
+                            warnedNoSpaceGain = true;
+                            Say(LogLevel.Warning, "Cutting " + Fmt.Bytes(cutBytes) + " off the archive freed much less space than expected. "
+                                + "Something is probably keeping the old data alive (for example Time Machine local snapshots on a Mac, "
+                                + "or Windows shadow copies). Extraction can still run out of space; the run stops safely if it does.");
+                        }
                         Say(LogLevel.Success, "    Extracted & chopped (" + Fmt.Bytes(b.UnpLength) + "): " + b.Name
                             + "  [Free: " + Fmt.Bytes(freeAfterExtract) + " -> " + Fmt.Bytes(freeAfterChop) + "]");
                     }
@@ -257,7 +271,7 @@ namespace ChopUnpack.Core
             }
         }
 
-        private List<PlanItem> BuildPlan(ArchiveMap map, string destRoot)
+        private List<PlanItem> BuildPlan(ArchiveMap map, string destRoot, bool caseInsensitive)
         {
             List<PlanItem> items = new List<PlanItem>();
             int renamed = 0;
@@ -276,12 +290,13 @@ namespace ChopUnpack.Core
             foreach (PlanItem it in StableSortDescending(items)) sorted.Add(it);
 
             // Later entries win over earlier ones with the same target.
-            Dictionary<string, bool> seen = new Dictionary<string, bool>(PathSafety.PathComparer);
+            Dictionary<string, bool> seen = new Dictionary<string, bool>(StringComparer.Ordinal);
             int superseded = 0;
             foreach (PlanItem it in sorted)
             {
-                if (seen.ContainsKey(it.Target)) { it.Skip = true; superseded++; }
-                else seen[it.Target] = true;
+                string key = PathSafety.CollisionKey(it.Target, caseInsensitive);
+                if (seen.ContainsKey(key)) { it.Skip = true; superseded++; }
+                else seen[key] = true;
             }
 
             // Safe cut point after each entry: its own start, but never below the end of anything not yet extracted.

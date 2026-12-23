@@ -17,6 +17,14 @@ namespace ChopUnpack.Core
     {
         private static readonly UTF8Encoding StrictUtf8 = new UTF8Encoding(false, true);
 
+        static ArchiveParser()
+        {
+#if NETCOREAPP
+            // Modern .NET only knows Unicode encodings until the legacy code pages (437, OEM) used by old ZIP/RAR names are registered.
+            Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+#endif
+        }
+
         public static ArchiveMap Parse(Stream fs)
         {
             long len = fs.Length;

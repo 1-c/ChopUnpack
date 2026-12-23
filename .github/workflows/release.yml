@@ -14,6 +14,7 @@ permissions:
 
 jobs:
   build:
+    name: build
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5
@@ -46,16 +47,87 @@ jobs:
 
       - uses: actions/upload-artifact@v6
         with:
-          name: ChopUnpack
+          name: ChopUnpack-windows
           path: |
             ChopUnpack.exe
             ChopUnpack.exe.sha256
 
+  build-mac:
+    name: build-mac
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Work out version
+        id: ver
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF_NAME#v}"; else v="0.0.0-dev"; fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+      - name: Build test runner (same engine as the app, on a real Mac)
+        run: dotnet build tests/ChopUnpack.TestRunner/ChopUnpack.TestRunner.csproj -c Release -p:TargetFramework=net10.0 -o testout
+
+      - name: Run end-to-end tests on macOS
+        run: python3 tests/run_tests.py "dotnet testout/TestRunner.dll" "$RUNNER_TEMP/chop-tests"
+
+      - name: Publish and bundle the app (Apple silicon and Intel)
+        run: |
+          set -euo pipefail
+          VERSION="${{ steps.ver.outputs.version }}"
+          mkdir -p dist
+          for rid in osx-arm64 osx-x64; do
+            arch="${rid#osx-}"
+            dotnet publish src/ChopUnpack.Mac/ChopUnpack.Mac.csproj -c Release -r "$rid" --self-contained true -p:Version="$VERSION" -o "publish/$rid"
+            mkdir -p "stage/$rid"
+            packaging/mac/make_app.sh "publish/$rid" "stage/$rid/ChopUnpack.app" "$VERSION" packaging/mac/ChopUnpack.icns
+            (cd "stage/$rid" && ditto -c -k --keepParent ChopUnpack.app "../../dist/ChopUnpack-macOS-$arch.zip")
+          done
+          (cd dist && for z in *.zip; do shasum -a 256 "$z" > "$z.sha256"; done)
+          ls -la dist
+          cat dist/*.sha256
+
+      - name: Smoke test - the app must start and stay running
+        run: |
+          set -u
+          app="stage/osx-arm64/ChopUnpack.app/Contents/MacOS/ChopUnpack"
+          "$app" > smoke.log 2>&1 &
+          pid=$!
+          sleep 10
+          if kill -0 "$pid" 2>/dev/null; then
+            echo "app is running after 10 seconds"
+            kill "$pid" || true
+          else
+            echo "app exited early:"
+            cat smoke.log
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ChopUnpack-macOS
+          path: |
+            dist/*.zip
+            dist/*.sha256
+
+  release:
+    name: release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build, build-mac]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          path: release-files
+          merge-multiple: true
+
+      - run: ls -la release-files
+
       - name: Publish release
-        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: |
-            ChopUnpack.exe
-            ChopUnpack.exe.sha256
+          files: release-files/*
           generate_release_notes: true

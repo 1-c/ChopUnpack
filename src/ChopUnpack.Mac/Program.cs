@@ -1,0 +1,61 @@
+// ChopUnpack for macOS - Zero-temp in-place multi-format archive extractor
+// Copyright (c) 2026 1-c - MIT License
+
+using System;
+using System.Reflection;
+using Avalonia;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Styling;
+using Avalonia.Themes.Fluent;
+
+namespace ChopUnpack.Mac
+{
+    internal static class AppInfo
+    {
+        public const string Copyright = "Copyright (c) 2026 1-c";
+        public const string Url = "github.com/1-c/ChopUnpack";
+
+        public static string Version
+        {
+            get
+            {
+                Assembly asm = typeof(AppInfo).Assembly;
+                AssemblyInformationalVersionAttribute attr = asm.GetCustomAttribute<AssemblyInformationalVersionAttribute>();
+                string v = attr == null ? "" : attr.InformationalVersion;
+                int plus = v.IndexOf('+');
+                if (plus >= 0) v = v.Substring(0, plus);
+                return string.IsNullOrEmpty(v) ? "1.0.0" : v;
+            }
+        }
+    }
+
+    internal sealed class App : Application
+    {
+        public override void Initialize()
+        {
+            Styles.Add(new FluentTheme());
+            RequestedThemeVariant = ThemeVariant.Default;
+        }
+
+        public override void OnFrameworkInitializationCompleted()
+        {
+            IClassicDesktopStyleApplicationLifetime desktop = ApplicationLifetime as IClassicDesktopStyleApplicationLifetime;
+            if (desktop != null) desktop.MainWindow = new MainWindow(desktop.Args ?? new string[0]);
+            base.OnFrameworkInitializationCompleted();
+        }
+    }
+
+    internal static class Program
+    {
+        [STAThread]
+        public static int Main(string[] args)
+        {
+            return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+        }
+
+        public static AppBuilder BuildAvaloniaApp()
+        {
+            return AppBuilder.Configure<App>().UsePlatformDetect();
+        }
+    }
+}

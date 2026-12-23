@@ -72,8 +72,37 @@ namespace ChopUnpack.Core
                 catch (EntryPointNotFoundException) { }
                 catch (DllNotFoundException) { }
             }
-            string root = Path.GetPathRoot(Path.GetFullPath(path));
-            return new DriveInfo(root).AvailableFreeSpace;
+            return new DriveInfo(MountPointOf(path)).AvailableFreeSpace;
+        }
+
+        /// <summary>
+        /// The drive (Windows) or mount point (macOS/Linux) that holds <paramref name="path"/>.
+        /// On Unix every path starts at "/", so the root alone says nothing about which volume is meant;
+        /// the longest matching mount point is used instead (e.g. /Volumes/External).
+        /// </summary>
+        public static string MountPointOf(string path)
+        {
+            string full = Path.GetFullPath(path);
+            if (Path.DirectorySeparatorChar == '\\') return Path.GetPathRoot(full) ?? "";
+
+            string best = "/";
+            int bestLen = 1;
+            try
+            {
+                foreach (DriveInfo d in DriveInfo.GetDrives())
+                {
+                    string root = d.RootDirectory.FullName;
+                    string trimmed = root.TrimEnd('/');
+                    if (trimmed.Length <= bestLen) continue;
+                    if (full.Equals(trimmed, StringComparison.Ordinal) || full.StartsWith(trimmed + "/", StringComparison.Ordinal))
+                    {
+                        best = root;
+                        bestLen = trimmed.Length;
+                    }
+                }
+            }
+            catch (Exception) { }
+            return best;
         }
     }
 
@@ -88,14 +117,57 @@ namespace ChopUnpack.Core
             "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"
         };
 
+        private static readonly bool IsMac = DetectMac();
+
+        private static bool DetectMac()
+        {
+            try { return System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(System.Runtime.InteropServices.OSPlatform.OSX); }
+            catch (Exception) { return false; }
+        }
+
         public static StringComparison PathComparison
         {
             get { return IsWindows ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal; }
         }
 
-        public static StringComparer PathComparer
+        /// <summary>
+        /// Finds out whether the folder is on a case-insensitive file system (default on Windows and macOS, but both can be configured
+        /// either way per volume or folder) by creating a probe file and looking for it under a differently-cased name.
+        /// </summary>
+        public static bool IsCaseInsensitive(string dir)
         {
-            get { return IsWindows ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal; }
+            try
+            {
+                string name = ".chopunpack-probe-" + Guid.NewGuid().ToString("N").ToUpperInvariant();
+                string probe = Path.Combine(dir, name);
+                using (File.Create(LongPath(probe))) { }
+                try
+                {
+                    return File.Exists(LongPath(Path.Combine(dir, name.ToLowerInvariant())));
+                }
+                finally
+                {
+                    try { File.Delete(LongPath(probe)); } catch (Exception) { }
+                }
+            }
+            catch (Exception)
+            {
+                return IsWindows || IsMac; // safe default: assume names that differ only in case collide
+            }
+        }
+
+        /// <summary>
+        /// Key under which two target paths are the same file on this volume.
+        /// macOS also treats differently-composed Unicode (é as one character or as e + accent) as the same name.
+        /// </summary>
+        public static string CollisionKey(string path, bool caseInsensitive)
+        {
+            string p = path;
+            if (IsMac)
+            {
+                try { p = p.Normalize(NormalizationForm.FormC); } catch (ArgumentException) { }
+            }
+            return caseInsensitive ? p.ToUpperInvariant() : p;
         }
 
         /// <summary>

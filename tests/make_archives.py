@@ -390,6 +390,15 @@ def main(out):
     ok = {k: v for k, v in small.items() if k != "readme.txt"}
     manifest(p("zip_corrupt_first.zip"), "stopped", ok, "everything except the corrupt first file must be extracted")
 
+    # names that differ only in case: both survive on a case-sensitive disk, the later one wins on a case-insensitive disk (Windows, macOS)
+    cfiles = {"Case/A.txt": b"upper", "case/a.txt": b"lower", "plain.txt": b"plain"}
+    write_zip(p("zip_case.zip"), cfiles, zipfile.ZIP_STORED, with_dirs=False)
+    with open(p("zip_case.zip") + ".json", "w") as fh:
+        json.dump({"expect": "completed",
+                   "files_sensitive": {k: sha(v) for k, v in cfiles.items()},
+                   "files_insensitive": {"case/a.txt": sha(b"lower"), "plain.txt": sha(b"plain")},
+                   "note": "case collision"}, fh, indent=1)
+
     # TAR family
     tfiles = dict(small)
     tfiles["dir1/" + "long_name_" * 14 + ".bin"] = b"long name payload"

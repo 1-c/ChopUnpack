@@ -6,3 +6,6 @@ tests/_work/
 *.user
 .vs/
 __pycache__/
+publish/
+stage/
+dist/

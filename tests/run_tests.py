@@ -61,8 +61,21 @@ def fresh(ctx, case, archive_src):
     return base, arc, os.path.join(base, "out")
 
 
+def fs_is_case_insensitive(folder):
+    probe = os.path.join(folder, "CaseProbe.tmp")
+    with open(probe, "w") as fh:
+        fh.write("x")
+    try:
+        return os.path.exists(os.path.join(folder, "caseprobe.tmp"))
+    finally:
+        os.remove(probe)
+
+
 def test_basic(ctx, arcdir, name):
     man = json.load(open(os.path.join(arcdir, name + ".json")))
+    if "files" not in man:
+        key = "files_insensitive" if fs_is_case_insensitive(ctx.work) else "files_sensitive"
+        man["files"] = man[key]
     base, arc, dest = fresh(ctx, "basic_" + name, os.path.join(arcdir, name))
     orig_size = os.path.getsize(arc)
     orig_bytes = open(arc, "rb").read() if orig_size < 50_000_000 else None
