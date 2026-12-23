@@ -68,7 +68,7 @@ jobs:
         run: |
           if [[ "$GITHUB_REF" == refs/tags/mac-v* ]]; then v="${GITHUB_REF_NAME#mac-v}";
           elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF_NAME#v}";
-          else v="0.0.0-dev"; fi
+          else v="$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' src/ChopUnpack.Mac/ChopUnpack.Mac.csproj | head -1)"; fi
           echo "version=$v" >> "$GITHUB_OUTPUT"
 
       - name: Build test runner (same engine as the app, on a real Mac)

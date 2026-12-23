@@ -63,6 +63,9 @@ namespace ChopUnpack.Mac
                 failures += Check("mount point found (" + mount + ")", !string.IsNullOrEmpty(mount));
                 failures += Check("free space readable", DiskSpace.GetFreeBytes(dir) > 0);
                 failures += Check("legacy code page 437 available", Encoding.GetEncoding(437) != null);
+                string ver = AppInfo.Version;
+                failures += Check("app version looks like a release number (v" + ver + ")",
+                    System.Text.RegularExpressions.Regex.IsMatch(ver, @"^\d+\.\d+\.\d+") && !ver.StartsWith("0.0.0", StringComparison.Ordinal));
                 int snaps = TimeMachine.CountLocalSnapshots(dir);
                 Console.WriteLine("info: Time Machine local snapshots = " + snaps + " (-1 means unknown)");
             }

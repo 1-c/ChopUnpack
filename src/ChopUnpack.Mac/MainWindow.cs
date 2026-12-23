@@ -51,7 +51,7 @@ namespace ChopUnpack.Mac
 
         public MainWindow(string[] args)
         {
-            Title = "ChopUnpack " + AppInfo.Version;
+            Title = "ChopUnpack v" + AppInfo.Version;
             Width = 800;
             Height = 660;
             MinWidth = 680;
@@ -177,7 +177,7 @@ namespace ChopUnpack.Mac
 
             // footer
             TextBlock footer = new TextBlock();
-            footer.Text = "ChopUnpack " + AppInfo.Version + "  -  " + AppInfo.Copyright + "  -  MIT License  -  " + AppInfo.Url;
+            footer.Text = "ChopUnpack v" + AppInfo.Version + "  -  " + AppInfo.Copyright + "  -  MIT License  -  " + AppInfo.Url;
             footer.FontSize = 11;
             footer.Foreground = Brushes.CornflowerBlue;
             footer.TextDecorations = TextDecorations.Underline;

@@ -24,7 +24,8 @@ namespace ChopUnpack.Mac
                 string v = attr == null ? "" : attr.InformationalVersion;
                 int plus = v.IndexOf('+');
                 if (plus >= 0) v = v.Substring(0, plus);
-                return string.IsNullOrEmpty(v) ? "1.0.0" : v;
+                if (string.IsNullOrEmpty(v) || v.StartsWith("0.0.0", StringComparison.Ordinal)) v = "1.0.0";
+                return v;
             }
         }
     }
