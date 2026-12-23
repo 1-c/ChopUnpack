@@ -33,7 +33,7 @@ To extract a 200 GB archive, you normally need 200 GB of free space for the extr
 Everything is on the [Releases](../../releases) page:
 
 * **Windows:** `ChopUnpack.exe`
-* **macOS:** `ChopUnpack-macOS-arm64.zip` for Apple silicon (M1 and newer) and `ChopUnpack-macOS-x64.zip` for Intel Macs. See [macOS](#macos) for the first-launch steps.
+* **macOS:** `ChopUnpack-macOS-arm64.zip` for Apple silicon (M1 and newer) and `ChopUnpack-macOS-Intel-x64.zip` for Intel Macs. See [macOS](#macos) for the first-launch steps.
 
 Both are built from this source by GitHub Actions, and each file has a SHA-256 checksum next to it so you can [verify your download](#verify-your-download).
 
