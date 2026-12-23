@@ -69,7 +69,7 @@ jobs:
           echo "version=$v" >> "$GITHUB_OUTPUT"
 
       - name: Build test runner (same engine as the app, on a real Mac)
-        run: dotnet build tests/ChopUnpack.TestRunner/ChopUnpack.TestRunner.csproj -c Release -p:TargetFramework=net10.0 -o testout
+        run: dotnet build tests/ChopUnpack.TestRunner/ChopUnpack.TestRunner.csproj -c Release -p:ChopTarget=net10.0 -o testout
 
       - name: Run end-to-end tests on macOS
         run: python3 tests/run_tests.py "dotnet testout/TestRunner.dll" "$RUNNER_TEMP/chop-tests"

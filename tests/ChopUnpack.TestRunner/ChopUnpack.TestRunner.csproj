@@ -2,7 +2,9 @@
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net48</TargetFramework>
+    <!-- net48 by default (Windows CI); pass -p:ChopTarget=net10.0 to build it for macOS/Linux. -->
+    <TargetFramework Condition="'$(ChopTarget)' == ''">net48</TargetFramework>
+    <TargetFramework Condition="'$(ChopTarget)' != ''">$(ChopTarget)</TargetFramework>
     <LangVersion>7.3</LangVersion>
     <AssemblyName>TestRunner</AssemblyName>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
