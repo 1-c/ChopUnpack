@@ -93,6 +93,13 @@ jobs:
           ls -la dist
           cat dist/*.sha256
 
+      - name: Diagnostics - what tmutil prints (the app parses this to warn about snapshots)
+        run: |
+          echo "exit code check:"; /usr/bin/tmutil listlocalsnapshots / ; echo "exit=$?"
+          sw_vers
+          df -h / | tail -2
+          diskutil info / | grep -iE "file system|case" || true
+
       - name: Smoke test - the app must start and stay running
         run: |
           set -u

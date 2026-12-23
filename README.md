@@ -8,10 +8,10 @@
 
 [![Build](https://img.shields.io/github/check-runs/1-c/ChopUnpack/main?nameFilter=build&label=build)](https://github.com/1-c/ChopUnpack/actions/workflows/release.yml)
 [![Latest release](https://img.shields.io/github/v/release/1-c/ChopUnpack?label=release)](https://github.com/1-c/ChopUnpack/releases/latest)
-[![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4.svg)](#download)
+[![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20%7C%20macOS%2013%2B-0078D4.svg)](#download)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-[Download](#download) &nbsp;·&nbsp; [How it works](#how-it-works) &nbsp;·&nbsp; [Formats](#supported-formats) &nbsp;·&nbsp; [Windows security warnings](#windows-security-warnings) &nbsp;·&nbsp; [Build from source](#build-from-source)
+[Download](#download) &nbsp;·&nbsp; [How it works](#how-it-works) &nbsp;·&nbsp; [Formats](#supported-formats) &nbsp;·&nbsp; [macOS](#macos) &nbsp;·&nbsp; [Windows security warnings](#windows-security-warnings) &nbsp;·&nbsp; [Build from source](#build-from-source)
 
 </div>
 
@@ -30,9 +30,12 @@ To extract a 200 GB archive, you normally need 200 GB of free space for the extr
 
 ## Download
 
-Get **`ChopUnpack.exe`** from the [Releases](../../releases) page.
+Everything is on the [Releases](../../releases) page:
 
-The exe is built from this source by GitHub Actions, and each release lists its SHA-256 checksum so you can [verify your download](#verify-your-download).
+* **Windows:** `ChopUnpack.exe`
+* **macOS:** the release named *ChopUnpack for macOS*, with `ChopUnpack-macOS-arm64.zip` for Apple silicon (M1 and newer) and `ChopUnpack-macOS-x64.zip` for Intel Macs. See [macOS](#macos) for the first-launch steps.
+
+Both are built from this source by GitHub Actions, and each file has a SHA-256 checksum next to it so you can [verify your download](#verify-your-download).
 
 ## Usage
 
@@ -69,6 +72,23 @@ At no point does the archive and a full copy of its contents exist together. The
 
 **Refused without touching the file:** compressed RAR, 7z, tar.gz and other single-stream compression, encrypted or multi-volume archives, and ZIPs written as streams. These can't be cut apart safely.
 
+## macOS
+
+Needs macOS 13 or newer. The app includes everything it needs, so there is nothing else to install. It is the same extraction engine as the Windows version, and the same end-to-end tests run on a real Mac in GitHub Actions for every change.
+
+1. Download the zip that matches your Mac: **Apple menu → About This Mac**. If it says *Chip: Apple M…* use `arm64`; if it says *Processor: Intel* use `x64`.
+2. Unzip it and drag **ChopUnpack.app** to Applications (or anywhere).
+3. **First launch:** the app is not notarized by Apple (that needs a paid developer account), so macOS blocks it the first time.
+   * **macOS 15 (Sequoia) and later:** try to open it once, then go to **System Settings → Privacy & Security**, scroll down, and click **Open Anyway**.
+   * **macOS 13 and 14:** right-click the app, choose **Open**, then **Open** again.
+   * **Terminal alternative:** `xattr -dr com.apple.quarantine /Applications/ChopUnpack.app`
+
+   You only have to do this once. Check the [checksum](#verify-your-download) first if you want to be sure the download is untouched.
+
+**Time Machine local snapshots can stop space from being freed.** macOS keeps temporary local snapshots of your disk, normally for about a day. A snapshot still holds the old archive data, so cutting a file off the archive may not free any space until the snapshot is gone, and then you are back to needing double the space. The app checks for snapshots before it starts and warns you, and it also warns during a run if cutting the archive isn't freeing space. To see them, run `tmutil listlocalsnapshots /` in Terminal. macOS removes them on its own after a while or when the disk is nearly full.
+
+Also on a Mac: names that differ only in upper and lower case are the same file on a default Mac disk, so the later one in the archive wins. The app detects whether your destination is case-sensitive and does the right thing.
+
 ## Windows security warnings
 
 ChopUnpack is new and unsigned, and by design it opens an archive for writing, shortens it, and deletes it. Some security software flags programs that do that, usually with generic machine-learning labels such as `Trojan:Win32/Wacatac.B!ml`, `malicious_confidence` or `Anomalous`. These labels are guesses, not matches to known malware. This program makes no network connections and doesn't touch the registry, and you can check that yourself in the source.
@@ -84,13 +104,17 @@ Don't turn off your antivirus to run this tool. If you'd rather not trust a bina
 
 ## Verify your download
 
-Compare the SHA-256 of your file with `ChopUnpack.exe.sha256` on the release page:
+Compare the SHA-256 of your file with the `.sha256` file next to it on the release page. The two values must match exactly.
 
+Windows:
 ```
 certutil -hashfile ChopUnpack.exe SHA256
 ```
 
-The two values must match exactly.
+macOS:
+```
+shasum -a 256 ChopUnpack-macOS-arm64.zip
+```
 
 ## Notes
 
@@ -112,6 +136,14 @@ Tests build archives in every supported format and check the extracted files:
 dotnet build tests/ChopUnpack.TestRunner/ChopUnpack.TestRunner.csproj -c Release -o testout
 python tests/run_tests.py testout/TestRunner.exe
 ```
+
+The Mac app (needs the .NET 10 SDK, on a Mac) and its `.app` bundle:
+
+```
+dotnet publish src/ChopUnpack.Mac/ChopUnpack.Mac.csproj -c Release -r osx-arm64 --self-contained true -o publish/osx-arm64
+packaging/mac/make_app.sh publish/osx-arm64 ChopUnpack.app 1.0.0 packaging/mac/ChopUnpack.icns
+```
+Use `osx-x64` for an Intel build. The engine in `src/ChopUnpack/Core` is shared by both apps.
 
 The original PowerShell version is kept in [`legacy/`](legacy/).
 
