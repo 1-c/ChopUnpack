@@ -52,6 +52,10 @@ class Ctx:
             print("  FAIL", label, detail)
 
 
+def pwargs(man):
+    return ["--password", man["password"]] if man.get("password") else []
+
+
 def fresh(ctx, case, archive_src):
     base = os.path.join(ctx.work, case)
     shutil.rmtree(base, ignore_errors=True)
@@ -79,7 +83,7 @@ def test_basic(ctx, arcdir, name):
     base, arc, dest = fresh(ctx, "basic_" + name, os.path.join(arcdir, name))
     orig_size = os.path.getsize(arc)
     orig_bytes = open(arc, "rb").read() if orig_size < 50_000_000 else None
-    code, out = ctx.run(arc, dest)
+    code, out = ctx.run(arc, dest, *pwargs(man))
     got = tree(dest) if os.path.isdir(dest) else {}
     label = "[" + name + "] "
     if man["expect"] == "completed":
@@ -105,14 +109,28 @@ def test_resume(ctx, arcdir, name):
     man = json.load(open(os.path.join(arcdir, name + ".json")))
     base, arc, dest = fresh(ctx, "resume_" + name, os.path.join(arcdir, name))
     start = os.path.getsize(arc)
-    code, out = ctx.run(arc, dest, "--cancel-after", "3")
+    code, out = ctx.run(arc, dest, "--cancel-after", "3", *pwargs(man))
     label = "[" + name + " resume] "
     ctx.check(code == 2 and os.path.exists(arc), label + "first run stops with the archive kept", out[-400:])
     ctx.check(os.path.getsize(arc) < start, label + "archive shrank")
-    code, out = ctx.run(arc, dest)
+    code, out = ctx.run(arc, dest, *pwargs(man))
     ctx.check(code == 0, label + "second run completes", out[-400:])
     ctx.check(tree(dest) == man["files"], label + "all files correct after resume")
     ctx.check(not os.path.exists(arc), label + "archive removed after resume")
+
+
+def test_password(ctx, arcdir, name):
+    man = json.load(open(os.path.join(arcdir, name + ".json")))
+    label = "[" + name + " password] "
+    base, arc, dest = fresh(ctx, "pw_" + name, os.path.join(arcdir, name))
+    before = open(arc, "rb").read()
+    code, out = ctx.run(arc, dest)
+    ctx.check(code == 2 and "needpw=True" in out, label + "asks for a password", out[-300:])
+    ctx.check(open(arc, "rb").read() == before, label + "archive untouched without a password")
+    code, out = ctx.run(arc, dest, "--password", "definitely wrong")
+    ctx.check(code == 2 and ("wrongpw=True" in out or "CRC check failed" in out or "authentication code" in out),
+              label + "wrong password is refused", out[-300:])
+    ctx.check(open(arc, "rb").read() == before, label + "archive untouched with a wrong password")
 
 
 def test_no_space(ctx, arcdir, name):
@@ -145,9 +163,12 @@ def main():
     for n in names:
         print("testing", n)
         test_basic(ctx, arcdir, n)
-    for n in ["zip_store.zip", "zip_deflate.zip", "zip_stream.zip", "zip_stream_store.zip", "zip_stream_mixed.zip", "zip_stream_zip64.zip", "zip_deflate64.zip", "zip_deflate64_stream.zip", "zip_bzip2.zip", "zip_bzip2_stream.zip", "zip_lzma.zip", "zip_lzma_stream.zip", "tar_gnu.tar", "rar4_store.rar", "rar5_store.rar", "iso_joliet.iso", "iso_plain.iso"]:
+    for n in ["zip_store.zip", "zip_deflate.zip", "zip_stream.zip", "zip_stream_store.zip", "zip_stream_mixed.zip", "zip_stream_zip64.zip", "zip_deflate64.zip", "zip_deflate64_stream.zip", "zip_bzip2.zip", "zip_bzip2_stream.zip", "zip_lzma.zip", "zip_lzma_stream.zip", "zip_zipcrypto.zip", "zip_aes256.zip", "tar_gnu.tar", "rar4_store.rar", "rar5_store.rar", "iso_joliet.iso", "iso_plain.iso"]:
         print("resume", n)
         test_resume(ctx, arcdir, n)
+    for n in sorted(os.listdir(arcdir)):
+        if n.endswith(".zip") and ("crypto" in n or "aes" in n) and "corrupt" not in n:
+            test_password(ctx, arcdir, n)
     for n in ["zip_deflate.zip", "rar5_store.rar"]:
         test_no_space(ctx, arcdir, n)
         test_keep(ctx, arcdir, n)

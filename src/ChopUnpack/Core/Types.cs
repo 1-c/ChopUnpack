@@ -32,6 +32,15 @@ namespace ChopUnpack.Core
         public bool HasCrc;
         public uint Crc;
 
+        /// <summary>0 = not encrypted, 1 = ZipCrypto (traditional ZIP password), 2 = WinZip AES.</summary>
+        public int EncMode;
+
+        /// <summary>WinZip AES strength: 1 = AES-128, 2 = AES-192, 3 = AES-256.</summary>
+        public int AesStrength;
+
+        /// <summary>ZIP DOS time of the entry (used by the ZipCrypto password check).</summary>
+        public ushort DosTime;
+
         /// <summary>First offset after the entry's data.</summary>
         public long End { get { return DataStart + DataLength; } }
     }
@@ -55,6 +64,18 @@ namespace ChopUnpack.Core
     public class ChopException : Exception
     {
         public ChopException(string message) : base(message) { }
+    }
+
+    /// <summary>The archive has encrypted files and no password was given.</summary>
+    public sealed class PasswordRequiredException : ChopException
+    {
+        public PasswordRequiredException() : base("This archive is password-protected. Enter the password and start again.") { }
+    }
+
+    /// <summary>The password given does not open the archive's encrypted files.</summary>
+    public sealed class WrongPasswordException : ChopException
+    {
+        public WrongPasswordException() : base("The password is wrong for this archive. Nothing was changed for that file.") { }
     }
 
     public enum LogLevel
@@ -86,6 +107,9 @@ namespace ChopUnpack.Core
 
         /// <summary>Delete the (empty) archive once every file has been extracted.</summary>
         public bool DeleteArchiveWhenDone = true;
+
+        /// <summary>Password for encrypted ZIP entries (null or empty when there is none).</summary>
+        public string Password;
     }
 
     public sealed class ExtractionResult
@@ -95,6 +119,12 @@ namespace ChopUnpack.Core
         public int Total;
         public bool ArchiveDeleted;
         public string Message = "";
+
+        /// <summary>The archive is password-protected and no password was supplied.</summary>
+        public bool NeedsPassword;
+
+        /// <summary>A password was supplied but it does not fit.</summary>
+        public bool WrongPassword;
     }
 
     internal static class Fmt

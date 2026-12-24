@@ -30,6 +30,8 @@ namespace ChopUnpack.Core
         /// <summary>Replaceable for tests; returns free bytes on the volume that holds the given path.</summary>
         public Func<string, long> FreeSpaceProvider = DiskSpace.GetFreeBytes;
 
+        private string _password;
+
         private void Say(LogLevel level, string message)
         {
             Action<LogLevel, string> h = Log;
@@ -57,6 +59,20 @@ namespace ChopUnpack.Core
                 res.Message = "Stopped. " + res.Extracted + " of " + res.Total
                     + " files were extracted; the rest are still inside the (shortened) archive. Run again to continue.";
                 Say(LogLevel.Warning, res.Message);
+            }
+            catch (PasswordRequiredException ex)
+            {
+                res.Outcome = ExtractOutcome.Stopped;
+                res.NeedsPassword = true;
+                res.Message = ex.Message;
+                Say(LogLevel.Warning, ex.Message);
+            }
+            catch (WrongPasswordException ex)
+            {
+                res.Outcome = ExtractOutcome.Stopped;
+                res.WrongPassword = true;
+                res.Message = ex.Message;
+                Say(LogLevel.Error, ex.Message);
             }
             catch (ChopException ex)
             {
@@ -92,6 +108,10 @@ namespace ChopUnpack.Core
             try
             {
                 map = ArchiveParser.Parse(fs);
+                _password = o.Password;
+                if (string.IsNullOrEmpty(o.Password))
+                    foreach (ArchiveBlock eb in map.Blocks)
+                        if (eb.EncMode != 0) throw new PasswordRequiredException();
                 Say(LogLevel.Info, "Format: " + map.FormatName + " | " + map.Blocks.Count + " file(s) mapped.");
                 int shown = 0;
                 foreach (string w in map.Warnings)
@@ -351,10 +371,20 @@ namespace ChopUnpack.Core
 
                 Stream src;
                 Stream decoder = null;
+                IEntryVerifier verifier = null;
+                Stream comp;
+                if (b.EncMode != 0)
+                    comp = ZipCrypt.Open(b, new BoundedStream(fs, b.DataStart, b.DataLength), _password, out verifier);
+                else
+                    comp = null;
                 if (b.Method != 0)
                 {
-                    decoder = ZipMethods.Open(b, new BoundedStream(fs, b.DataStart, b.DataLength));
+                    decoder = ZipMethods.Open(b, comp ?? new BoundedStream(fs, b.DataStart, b.DataLength));
                     src = decoder;
+                }
+                else if (comp != null)
+                {
+                    src = comp;
                 }
                 else
                 {
@@ -398,8 +428,12 @@ namespace ChopUnpack.Core
                     if (p0 != null) p0(0, 0);
                 }
 
+                if (verifier != null) verifier.Verify();
+
                 if (doCrc && (crc ^ 0xFFFFFFFFu) != b.Crc)
-                    throw new ChopException("CRC check failed for \"" + b.Name + "\" (the data is damaged, or the entry is encrypted). Nothing was cut off for this file.");
+                    throw new ChopException(b.EncMode != 0
+                        ? "CRC check failed for \"" + b.Name + "\" (the data is damaged, or the password is wrong). Nothing was cut off for this file."
+                        : "CRC check failed for \"" + b.Name + "\" (the data is damaged, or the entry is encrypted). Nothing was cut off for this file.");
 
                 outFs.Flush(true); // make sure it is really on disk before the source bytes are discarded
                 outFs.Dispose();

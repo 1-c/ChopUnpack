@@ -701,7 +701,7 @@ namespace ChopUnpack.Core
                 br.ReadUInt16(); // version needed
                 int flags = br.ReadUInt16();
                 int method = br.ReadUInt16();
-                br.ReadUInt32(); // time + date
+                uint dosDateTime = br.ReadUInt32(); // time (low 16 bits) + date
                 uint headerCrc = br.ReadUInt32();
                 uint comp32 = br.ReadUInt32();
                 uint unc32 = br.ReadUInt32();
@@ -753,12 +753,40 @@ namespace ChopUnpack.Core
                 uint crc = headerCrc;
                 long next;
 
+                int actualMethod = method;     // the compression method once encryption is peeled off
+                int encMode = 0, aesStrength = 0, aesVersion = 0;
                 if (!isDir)
                 {
-                    if ((flags & 0x0001) != 0 || (flags & 0x0040) != 0)
-                        throw new ChopException("This ZIP archive contains encrypted files, which is not supported.");
-                    if (!ZipMethods.IsSupported(method))
-                        throw new ChopException("This ZIP archive uses an unsupported compression method (" + method
+                    if ((flags & 0x0040) != 0 || (flags & 0x2000) != 0)
+                        throw new ChopException("This ZIP archive uses PKWARE strong encryption, which is not supported.");
+                    if ((flags & 0x0001) != 0)
+                    {
+                        if (method == 99)
+                        {
+                            bool found = false;
+                            int xp = 0;
+                            while (xp + 4 <= extra.Length)
+                            {
+                                int xid = extra[xp] | (extra[xp + 1] << 8);
+                                int xsz = extra[xp + 2] | (extra[xp + 3] << 8);
+                                if (xid == 0x9901 && xsz >= 7 && xp + 4 + 7 <= extra.Length)
+                                {
+                                    aesVersion = extra[xp + 4] | (extra[xp + 5] << 8);
+                                    aesStrength = extra[xp + 8];
+                                    actualMethod = extra[xp + 9] | (extra[xp + 10] << 8);
+                                    found = true;
+                                    break;
+                                }
+                                xp += 4 + xsz;
+                            }
+                            if (!found || (aesVersion != 1 && aesVersion != 2) || aesStrength < 1 || aesStrength > 3)
+                                throw new ChopException("This ZIP archive has an AES-encrypted entry in a form ChopUnpack does not understand.");
+                            encMode = 2;
+                        }
+                        else encMode = 1;
+                    }
+                    if (!ZipMethods.IsSupported(actualMethod))
+                        throw new ChopException("This ZIP archive uses an unsupported compression method (" + actualMethod
                             + "). Supported ZIP methods: " + ZipMethods.SupportedList + ".");
                 }
 
@@ -786,24 +814,25 @@ namespace ChopUnpack.Core
                     else if (headerHasSizes)
                     {
                         if (dataStart + compSize > len) break;
-                        // sizes are in the header; take the CRC from the descriptor
+                        // sizes are in the header; the CRC comes from the descriptor, which must agree with the header's sizes
                         long at = dataStart + compSize;
-                        if (at + 4 > len) break;
+                        if (at + 12 > len) break;
                         fs.Position = at;
-                        uint maybeSig = br.ReadUInt32();
-                        long dl = 4 + 4 + (zip64 ? 16 : 8);
-                        long crcAt = at;
-                        if (maybeSig == 0x08074B50) { dl += 4; crcAt = at + 4; }
-                        if (at + dl > len) break;
-                        fs.Position = crcAt;
-                        crc = br.ReadUInt32();
-                        next = at + dl;
-                        if (method == 0 && uncompSize != compSize)
+                        uint first = br.ReadUInt32();
+                        uint second = br.ReadUInt32();
+                        crc = first == 0x08074B50 ? second : first;
+                        if (!MatchDescriptor(fs, at, len, crc, compSize, uncompSize, zip64, out descLen))
+                            throw new ChopException("ZIP entry \"" + name + "\" has sizes that disagree with its data descriptor. Stopping without touching the archive.");
+                        next = at + descLen;
+                        if (actualMethod == 0 && uncompSize + ZipCrypt.Overhead(encMode, aesStrength) != compSize)
                             throw new ChopException("ZIP entry \"" + name + "\" is inconsistent (stored size differs from its real size).");
                     }
                     else
                     {
                         // No index to ask (an earlier run already cut it off): find the end of the data by reading it.
+                        if (encMode != 0)
+                            throw new ChopException("ZIP entry \"" + name + "\" is encrypted and stream-written, and its index is gone, "
+                                + "so its end cannot be confirmed safely. Stopping without touching the archive.");
                         long mc, mu;
                         uint mcrc;
                         bool found;
@@ -835,7 +864,7 @@ namespace ChopUnpack.Core
                         long dl;
                         if (MatchDescriptor(fs, next, len, 0, 0, 0, zip64, out dl)) next += dl;
                     }
-                    if (!isDir && method == 0 && uncompSize != compSize)
+                    if (!isDir && actualMethod == 0 && uncompSize + ZipCrypt.Overhead(encMode, aesStrength) != compSize)
                         throw new ChopException("ZIP entry \"" + name + "\" is inconsistent (stored size differs from its real size).");
                 }
 
@@ -851,9 +880,12 @@ namespace ChopUnpack.Core
                     b.DataStart = dataStart;
                     b.DataLength = compSize;
                     b.UnpLength = uncompSize;
-                    b.IsDeflate = method == 8;
-                    b.Method = method;
-                    b.HasCrc = true;
+                    b.IsDeflate = actualMethod == 8;
+                    b.Method = actualMethod;
+                    b.EncMode = encMode;
+                    b.AesStrength = aesStrength;
+                    b.DosTime = (ushort)(dosDateTime & 0xFFFF);
+                    b.HasCrc = !(encMode == 2 && aesVersion == 2);   // AE-2 stores no CRC; its HMAC protects the data instead
                     b.Crc = crc;
                     map.Blocks.Add(b);
                 }

@@ -13,7 +13,7 @@ internal static class Program
     {
         if (a.Length < 2)
         {
-            Console.WriteLine("usage: TestRunner <archive> <dest> [--no-crc] [--keep] [--buffer BYTES] [--free BYTES] [--cancel-after N]");
+            Console.WriteLine("usage: TestRunner <archive> <dest> [--no-crc] [--keep] [--buffer BYTES] [--free BYTES] [--cancel-after N] [--password PW]");
             return 64;
         }
 
@@ -29,6 +29,7 @@ internal static class Program
                 case "--buffer": o.BufferBytes = long.Parse(a[++i]); break;
                 case "--free": freeOverride = long.Parse(a[++i]); break;
                 case "--cancel-after": cancelAfter = int.Parse(a[++i]); break;
+                case "--password": o.Password = a[++i]; break;
             }
         }
 
@@ -47,7 +48,8 @@ internal static class Program
         if (freeOverride >= 0) ex.FreeSpaceProvider = p => freeOverride;
 
         ExtractionResult r = ex.Run(o, cts.Token);
-        Console.WriteLine("RESULT outcome=" + r.Outcome + " extracted=" + r.Extracted + " total=" + r.Total + " deleted=" + r.ArchiveDeleted);
+        Console.WriteLine("RESULT outcome=" + r.Outcome + " extracted=" + r.Extracted + " total=" + r.Total + " deleted=" + r.ArchiveDeleted
+            + " needpw=" + r.NeedsPassword + " wrongpw=" + r.WrongPassword);
         Console.WriteLine("MSG " + r.Message);
         return r.Outcome == ExtractOutcome.Completed ? 0 : 2;
     }

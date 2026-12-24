@@ -40,9 +40,12 @@ def make_files(seed=1):
     return f
 
 
-def manifest(path, expect, files, note=""):
+def manifest(path, expect, files, note="", password=None):
+    d = {"expect": expect, "files": {k: sha(v) for k, v in files.items()}, "note": note}
+    if password is not None:
+        d["password"] = password
     with open(path + ".json", "w") as fh:
-        json.dump({"expect": expect, "files": {k: sha(v) for k, v in files.items()}, "note": note}, fh, indent=1)
+        json.dump(d, fh, indent=1)
 
 
 def dirs_of(files):
@@ -228,6 +231,75 @@ def deflate64_encode(tokens):
                 plain.append(plain[-dist])
     _fixed_lit(bw, 256)
     return bw.finish(), bytes(plain)
+
+
+
+# --------------------------------------------------------------------------- encrypted ZIPs
+
+import shutil
+import subprocess
+import tempfile
+
+PW = "p\u00e4ss w0rd!"        # non-ASCII on purpose: the password is used as UTF-8
+
+
+def _tree(files):
+    root = tempfile.mkdtemp(prefix="chop_enc_")
+    for name, data in files.items():
+        full = os.path.join(root, name)
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        with open(full, "wb") as fh:
+            fh.write(data)
+    return root
+
+
+def make_encrypted(p, files, small):
+    ef = {k: v for k, v in files.items() if k != "empty.bin"}      # Info-ZIP skips empty files' encryption oddities
+    zipbin = shutil.which("zip")
+    if zipbin:
+        root = _tree(ef)
+        names = sorted(ef)
+        for nm, level in (("zip_zipcrypto.zip", "-6"), ("zip_zipcrypto_store.zip", "-0")):
+            out = p(nm)
+            if os.path.exists(out):
+                os.remove(out)
+            subprocess.run([zipbin, "-q", level, "-X", "-P", PW, out] + names, cwd=root, check=True)
+            manifest(out, "completed", ef, password=PW)
+        # streaming to a pipe: Info-ZIP writes data descriptors and checks the password with the file time
+        out = p("zip_zipcrypto_stream.zip")
+        with open(out, "wb") as fh:
+            subprocess.run([zipbin, "-q", "-r", "-X", "-P", PW, "-"] + sorted({n.split("/")[0] for n in ef}),
+                           cwd=root, stdout=fh, check=True)
+        raw = open(out, "rb").read()
+        manifest(out, "completed", ef, password=PW)
+        shutil.rmtree(root, ignore_errors=True)
+    else:
+        print("note: zip not found, ZipCrypto test archives skipped")
+
+    try:
+        import pyzipper
+    except ImportError:
+        print("note: pyzipper not installed, AES test archives skipped")
+        return
+    for nm, bits, comp in (("zip_aes256.zip", 256, zipfile.ZIP_DEFLATED), ("zip_aes128_store.zip", 128, zipfile.ZIP_STORED),
+                           ("zip_aes192_lzma.zip", 192, zipfile.ZIP_LZMA)):
+        with pyzipper.AESZipFile(p(nm), "w", compression=comp, encryption=pyzipper.WZ_AES) as z:
+            z.setpassword(PW.encode("utf-8"))
+            z.setencryption(pyzipper.WZ_AES, nbits=bits)
+            for name, data in files.items():
+                z.writestr(name, data)
+        manifest(p(nm), "completed", files, password=PW)
+    # a damaged AES entry must be refused untouched
+    with pyzipper.AESZipFile(p("zip_aes_corrupt.zip"), "w", compression=zipfile.ZIP_STORED, encryption=pyzipper.WZ_AES) as z:
+        z.setpassword(PW.encode("utf-8"))
+        z.setencryption(pyzipper.WZ_AES, nbits=256)
+        for name, data in small.items():
+            z.writestr(name, data)
+    raw = bytearray(open(p("zip_aes_corrupt.zip"), "rb").read())
+    j = raw.rfind(b"PK\x03\x04")
+    raw[j + 30 + len("dir3/last.txt") + 11 + 16 + 4] ^= 0x01
+    open(p("zip_aes_corrupt.zip"), "wb").write(raw)
+    manifest(p("zip_aes_corrupt.zip"), "stopped", {}, "damaged AES data must never be cut", password=PW)
 
 
 
@@ -587,6 +659,9 @@ def main(out):
     raw[j + 30 + len("dir3/last.txt") + 20] ^= 0x55
     open(p("zip_lzma_corrupt.zip"), "wb").write(raw)
     manifest(p("zip_lzma_corrupt.zip"), "stopped", {}, "damaged LZMA data must never be cut")
+
+    # password-protected ZIPs: ZipCrypto (Info-ZIP) and WinZip AES (pyzipper), plain and stream-written
+    make_encrypted(p, files, small)
 
     # TAR family
     tfiles = dict(small)
