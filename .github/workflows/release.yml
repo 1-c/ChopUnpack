@@ -83,29 +83,40 @@ jobs:
       - name: Run end-to-end tests on macOS
         run: python3 tests/run_tests.py "dotnet testout/TestRunner.dll" "$RUNNER_TEMP/chop-tests"
 
-      - name: Publish and bundle the app (Apple silicon and Intel)
+      - name: Publish and bundle the universal app (Apple silicon and Intel in one app)
         run: |
           set -euo pipefail
           VERSION="${{ steps.ver.outputs.version }}"
-          mkdir -p dist
+          mkdir -p dist build-launcher
           for rid in osx-arm64 osx-x64; do
-            case "$rid" in osx-arm64) label=AppleSilicon ;; osx-x64) label=Intel ;; esac
             dotnet publish src/ChopUnpack.Mac/ChopUnpack.Mac.csproj -c Release -r "$rid" --self-contained true -p:Version="$VERSION" -o "publish/$rid"
-            mkdir -p "stage/$rid"
-            packaging/mac/make_app.sh "publish/$rid" "stage/$rid/ChopUnpack.app" "$VERSION" packaging/mac/ChopUnpack.icns
-            (cd "stage/$rid" && ditto -c -k --keepParent ChopUnpack.app "../../dist/ChopUnpack-v$VERSION-macOS-$label.zip")
           done
-          (cd dist && for z in *.zip; do shasum -a 256 "$z" > "$z.sha256"; done)
+          clang -O2 -arch arm64  -DARCH_DIR='"arm64"' -o build-launcher/launcher-arm64 packaging/mac/launcher.c
+          clang -O2 -arch x86_64 -DARCH_DIR='"x64"'   -o build-launcher/launcher-x64   packaging/mac/launcher.c
+          lipo -create build-launcher/launcher-arm64 build-launcher/launcher-x64 -output build-launcher/ChopUnpack
+          lipo -info build-launcher/ChopUnpack
+          packaging/mac/make_app.sh publish/osx-arm64 publish/osx-x64 build-launcher/ChopUnpack stage/ChopUnpack.app "$VERSION" packaging/mac/ChopUnpack.icns
+          (cd stage && ditto -c -k --keepParent ChopUnpack.app "../dist/ChopUnpack-v$VERSION-macOS.zip")
+          (cd dist && shasum -a 256 "ChopUnpack-v$VERSION-macOS.zip" > "ChopUnpack-v$VERSION-macOS.zip.sha256")
           ls -la dist
           cat dist/*.sha256
+          du -sk stage/ChopUnpack.app | awk '{printf "app size: %.1f MB\n", $1/1024}'
 
       - name: Self-test - the shipped (trimmed) app extracts files correctly
-        run: stage/osx-arm64/ChopUnpack.app/Contents/MacOS/ChopUnpack --selftest
+        run: stage/ChopUnpack.app/Contents/MacOS/ChopUnpack --selftest
+
+      - name: Self-test - the Intel half of the universal app (through Rosetta, when this runner has it)
+        run: |
+          if /usr/bin/arch -x86_64 /usr/bin/true 2>/dev/null; then
+            /usr/bin/arch -x86_64 stage/ChopUnpack.app/Contents/MacOS/ChopUnpack --selftest
+          else
+            echo "Rosetta is not available on this runner, so the Intel half was built but not run here."
+          fi
 
       - name: Smoke test - the app must start and stay running
         run: |
           set -u
-          app="stage/osx-arm64/ChopUnpack.app/Contents/MacOS/ChopUnpack"
+          app="stage/ChopUnpack.app/Contents/MacOS/ChopUnpack"
           "$app" > smoke.log 2>&1 &
           pid=$!
           sleep 10

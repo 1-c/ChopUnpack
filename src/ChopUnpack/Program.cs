@@ -21,7 +21,7 @@ namespace ChopUnpack
                 string v = attrs.Length > 0 ? ((AssemblyInformationalVersionAttribute)attrs[0]).InformationalVersion : "";
                 int plus = v.IndexOf('+');
                 if (plus >= 0) v = v.Substring(0, plus);
-                if (string.IsNullOrEmpty(v) || v.StartsWith("0.0.0", StringComparison.Ordinal)) v = "1.0.0";
+                if (string.IsNullOrEmpty(v) || v.StartsWith("0.0.0", StringComparison.Ordinal)) v = "1.0.1";
                 return v;
             }
         }

@@ -8,7 +8,7 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <AssemblyName>ChopUnpack</AssemblyName>
     <RootNamespace>ChopUnpack.Mac</RootNamespace>
-    <Version>1.0.0</Version>
+    <Version>1.0.1</Version>
     <Product>ChopUnpack</Product>
     <Authors>1-c</Authors>
     <Copyright>Copyright (c) 2026 1-c</Copyright>
