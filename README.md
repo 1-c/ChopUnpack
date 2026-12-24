@@ -33,7 +33,7 @@ To extract a 200 GB archive, you normally need 200 GB of free space for the extr
 Everything is on the [Releases](../../releases) page:
 
 * **Windows:** `ChopUnpack.exe`
-* **macOS:** `ChopUnpack-v1.0.0-macOS-AppleSilicon.zip` for Apple silicon (M1 and newer) and `ChopUnpack-v1.0.0-macOS-Intel.zip` for Intel Macs (the version in the file name matches the release). See [macOS](#macos) for the first-launch steps.
+* **macOS:** `ChopUnpack-v1.0.1-macOS.zip`, one app that runs on both Apple silicon and Intel Macs (the version in the file name matches the release). See [macOS](#macos) for the first-launch steps.
 
 Both are built from this source by GitHub Actions, and each file has a SHA-256 checksum next to it so you can [verify your download](#verify-your-download).
 
@@ -44,6 +44,8 @@ Both are built from this source by GitHub Actions, and each file has a SHA-256 c
 3. Press **Start** and confirm the warning.
 
 Options: the free space to keep on the drive (default 5 GB), CRC verification (on by default), and whether to delete the empty archive at the end.
+
+If the ZIP is password-protected, a password box appears when it is needed. A wrong password stops the run before anything is cut, so the archive stays untouched and you can try again.
 
 > **The archive is consumed.** Each file is permanently cut off the archive once it has been extracted and verified, so the archive can't be restored. Test on a copy first if the archive is irreplaceable.
 
@@ -64,19 +66,23 @@ At no point does the archive and a full copy of its contents exist together. The
 
 | Format | Supported |
 |---|---|
-| ZIP / ZIP64 | Store and Deflate |
+| ZIP / ZIP64 | Store, Deflate, Deflate64, bzip2, LZMA and Zstandard. Password-protected ZIPs (ZipCrypto and WinZip AES-128/192/256). ZIPs written as a stream, such as the ones macOS Compress and many web servers create. |
 | RAR 4.x | Store only (`-m0`) |
 | RAR 5.0 | Store only (`-m0`) |
 | TAR | ustar, GNU and PAX |
 | ISO 9660 | including Joliet long names |
 
-**Refused without touching the file:** compressed RAR, 7z, tar.gz and other single-stream compression, encrypted or multi-volume archives, and ZIPs written as streams. These can't be cut apart safely.
+**Refused without touching the file:** compressed RAR, 7z, tar.gz and other single-stream compression, multi-volume ZIPs (`.z01`, `.z02`), RAR with a password, and ZIPs that use PKWARE strong encryption or Zstandard dictionaries. These can't be cut apart safely.
+
+**One limit to know about:** a ZIP that is both password-protected *and* written as a stream can only be resumed while its index is still intact. If you stop such a run after the first file has been cut, the next run refuses it, because the tool can no longer find where the next file ends without the password-checked index. Let those run to the end in one go.
+
+Every file is checked against its size and CRC-32 (and the AES authentication code for AES ZIPs) before it is cut off. If anything doesn't match, the tool stops and leaves the archive as it is.
 
 ## macOS
 
 Needs macOS 13 or newer. The app includes everything it needs, so there is nothing else to install. It is the same extraction engine as the Windows version, and the same end-to-end tests run on a real Mac in GitHub Actions for every change.
 
-1. Download the zip that matches your Mac: **Apple menu → About This Mac**. If it says *Chip: Apple M…* use the `AppleSilicon` zip; if it says *Processor: Intel* use the `Intel` zip.
+1. Download `ChopUnpack-v1.0.1-macOS.zip`. It is one app for every Mac, so there is nothing to choose.
 2. Unzip it and drag **ChopUnpack.app** to Applications (or anywhere).
 3. **First launch:** the app is not notarized by Apple (that needs a paid developer account), so macOS blocks it the first time.
    * **macOS 15 (Sequoia) and later:** try to open it once, then go to **System Settings → Privacy & Security**, scroll down, and click **Open Anyway**.
@@ -113,7 +119,7 @@ certutil -hashfile ChopUnpack.exe SHA256
 
 macOS:
 ```
-shasum -a 256 ChopUnpack-v1.0.0-macOS-AppleSilicon.zip
+shasum -a 256 ChopUnpack-v1.0.1-macOS.zip
 ```
 
 ## Notes
