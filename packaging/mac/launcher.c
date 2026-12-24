@@ -1,7 +1,7 @@
 /* ChopUnpack universal launcher.
  *
- * The app bundle holds two complete, self-contained .NET builds: Contents/MacOS/arm64 (Apple silicon) and
- * Contents/MacOS/x64 (Intel). This small program is compiled for both architectures and merged with lipo, so
+ * The app bundle holds two complete, self-contained .NET builds: Contents/Resources/arm64 (Apple silicon) and
+ * Contents/Resources/x64 (Intel). This small program is compiled for both architectures and merged with lipo, so
  * macOS runs the half that matches the Mac (or the one that matches the Rosetta mode the app was started in).
  * Each half starts the .NET runtime of its own architecture inside this same process, so the app keeps its
  * normal identity (bundle, icon, high-resolution mode).
@@ -43,7 +43,12 @@ int main(int argc, char *argv[])
     const char *dir = dirname(tmp);
 
     char root[PATH_MAX], fxr[PATH_MAX], app[PATH_MAX], host[PATH_MAX];
-    snprintf(root, sizeof(root), "%s/%s", dir, ARCH_DIR);
+    char rel[PATH_MAX];
+    snprintf(rel, sizeof(rel), "%s/../Resources/%s", dir, ARCH_DIR);
+    if (!realpath(rel, root)) {
+        fprintf(stderr, "ChopUnpack: missing %s\n", rel);
+        return 1;
+    }
     snprintf(fxr, sizeof(fxr), "%s/libhostfxr.dylib", root);
     snprintf(app, sizeof(app), "%s/ChopUnpack.dll", root);
     snprintf(host, sizeof(host), "%s/ChopUnpack", root);

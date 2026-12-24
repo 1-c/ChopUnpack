@@ -18,15 +18,15 @@ for d in "$ARM" "$X64"; do
 done
 
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS/arm64" "$APP/Contents/MacOS/x64" "$APP/Contents/Resources"
-cp -R "$ARM"/. "$APP/Contents/MacOS/arm64/"
-cp -R "$X64"/. "$APP/Contents/MacOS/x64/"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/arm64" "$APP/Contents/Resources/x64"
+cp -R "$ARM"/. "$APP/Contents/Resources/arm64/"
+cp -R "$X64"/. "$APP/Contents/Resources/x64/"
 cp "$LAUNCHER" "$APP/Contents/MacOS/ChopUnpack"
-chmod +x "$APP/Contents/MacOS/ChopUnpack" "$APP/Contents/MacOS/arm64/ChopUnpack" "$APP/Contents/MacOS/x64/ChopUnpack"
+chmod +x "$APP/Contents/MacOS/ChopUnpack" "$APP/Contents/Resources/arm64/ChopUnpack" "$APP/Contents/Resources/x64/ChopUnpack"
 cp "$ICNS" "$APP/Contents/Resources/ChopUnpack.icns"
 
 # Debugger/crash-dump helpers that the app never loads.
-rm -f "$APP"/Contents/MacOS/*/libmscordaccore.dylib "$APP"/Contents/MacOS/*/libmscordbi.dylib
+rm -f "$APP"/Contents/Resources/*/libmscordaccore.dylib "$APP"/Contents/Resources/*/libmscordbi.dylib
 
 # Info.plist wants a plain numeric version (1.2.3); strip any "-suffix"
 PLIST_VERSION="${VERSION%%-*}"
@@ -52,14 +52,14 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-# Apple Silicon refuses unsigned code, so give every piece of code an ad-hoc signature (no certificate involved),
-# the nested ones first and the bundle last.
+# Apple Silicon refuses unsigned code, so give every executable and library an ad-hoc signature (no certificate
+# involved) first, then seal the bundle, which records a hash of every other file.
 if command -v codesign >/dev/null 2>&1; then
   while IFS= read -r f; do
     if file "$f" | grep -q "Mach-O"; then
       codesign --force --sign - "$f"
     fi
-  done < <(find "$APP/Contents/MacOS" -type f)
+  done < <(find "$APP/Contents" -type f)
   codesign --force --sign - "$APP"
   codesign --verify --deep --strict "$APP"
 fi
