@@ -35,6 +35,10 @@ jobs:
         shell: pwsh
         run: dotnet build tests/ChopUnpack.TestRunner/ChopUnpack.TestRunner.csproj -c Release -o testout
 
+      - name: Test dependencies (optional AES test archives)
+        shell: pwsh
+        run: python -m pip install pyzipper
+
       - name: Run end-to-end tests
         shell: pwsh
         run: python tests/run_tests.py "testout/TestRunner.exe" "$env:RUNNER_TEMP/chop-tests"
@@ -72,6 +76,9 @@ jobs:
 
       - name: Build test runner (same engine as the app, on a real Mac)
         run: dotnet build tests/ChopUnpack.TestRunner/ChopUnpack.TestRunner.csproj -c Release -p:ChopTarget=net10.0 -o testout
+
+      - name: Test dependencies (optional AES test archives)
+        run: python3 -m pip install --break-system-packages pyzipper || python3 -m pip install pyzipper
 
       - name: Run end-to-end tests on macOS
         run: python3 tests/run_tests.py "dotnet testout/TestRunner.dll" "$RUNNER_TEMP/chop-tests"

@@ -407,7 +407,20 @@ namespace ChopUnpack
             ExtractionResult result;
             try
             {
-                result = await Task.Run(() => extractor.Run(options, token));
+                while (true)
+                {
+                    result = await Task.Run(() => extractor.Run(options, token));
+                    if ((result.NeedsPassword || result.WrongPassword) && !closeRequested)
+                    {
+                        string entered = AskPassword(result.WrongPassword);
+                        if (entered != null)
+                        {
+                            options.Password = entered;
+                            continue;
+                        }
+                    }
+                    break;
+                }
             }
             catch (Exception ex)
             {
@@ -425,6 +438,48 @@ namespace ChopUnpack
 
             ShowResult(result);
             if (closeRequested) Close();
+        }
+
+        /// <summary>Asks for the archive's password. Returns null when the user gives up.</summary>
+        private string AskPassword(bool wasWrong)
+        {
+            using (Form f = new Form())
+            {
+                f.Text = "ChopUnpack - password";
+                f.FormBorderStyle = FormBorderStyle.FixedDialog;
+                f.StartPosition = FormStartPosition.CenterParent;
+                f.MaximizeBox = false;
+                f.MinimizeBox = false;
+                f.ShowInTaskbar = false;
+                f.ClientSize = new Size(380, 142);
+                f.Font = Font;
+
+                Label l = new Label();
+                l.AutoSize = false;
+                l.SetBounds(14, 12, 352, 36);
+                l.Text = wasWrong ? "That password did not work. Enter the archive's password:" : "This archive is password-protected. Enter the password:";
+                TextBox t = new TextBox();
+                t.UseSystemPasswordChar = true;
+                t.SetBounds(14, 52, 352, 24);
+                CheckBox show = new CheckBox();
+                show.Text = "Show password";
+                show.AutoSize = true;
+                show.Location = new Point(14, 82);
+                show.CheckedChanged += delegate { t.UseSystemPasswordChar = !show.Checked; };
+                Button ok = new Button();
+                ok.Text = "OK";
+                ok.DialogResult = DialogResult.OK;
+                ok.SetBounds(206, 106, 78, 26);
+                Button cancel = new Button();
+                cancel.Text = "Cancel";
+                cancel.DialogResult = DialogResult.Cancel;
+                cancel.SetBounds(290, 106, 78, 26);
+                f.Controls.AddRange(new Control[] { l, t, show, ok, cancel });
+                f.AcceptButton = ok;
+                f.CancelButton = cancel;
+                if (f.ShowDialog(this) != DialogResult.OK || t.Text.Length == 0) return null;
+                return t.Text;
+            }
         }
 
         private void ShowResult(ExtractionResult r)

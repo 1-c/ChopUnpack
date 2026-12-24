@@ -409,7 +409,20 @@ namespace ChopUnpack.Mac
             ExtractionResult result;
             try
             {
-                result = await Task.Run(() => extractor.Run(options, token));
+                while (true)
+                {
+                    result = await Task.Run(() => extractor.Run(options, token));
+                    if ((result.NeedsPassword || result.WrongPassword) && !closeRequested)
+                    {
+                        string entered = await Dialogs.Password(this, result.WrongPassword);
+                        if (entered != null)
+                        {
+                            options.Password = entered;
+                            continue;
+                        }
+                    }
+                    break;
+                }
             }
             catch (Exception ex)
             {

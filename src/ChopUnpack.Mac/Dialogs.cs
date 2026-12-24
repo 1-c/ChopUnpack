@@ -58,6 +58,61 @@ namespace ChopUnpack.Mac
             return result;
         }
 
+        /// <summary>Asks for an archive password. Returns null when the user cancels.</summary>
+        public static async Task<string> Password(Window owner, bool wasWrong)
+        {
+            string result = null;
+
+            Window w = new Window();
+            w.Title = "ChopUnpack - password";
+            w.Width = 420;
+            w.SizeToContent = SizeToContent.Height;
+            w.CanResize = false;
+            w.WindowStartupLocation = WindowStartupLocation.CenterOwner;
+
+            TextBlock body = new TextBlock();
+            body.Text = wasWrong ? "That password did not work. Enter the archive's password:" : "This archive is password-protected. Enter the password:";
+            body.TextWrapping = Avalonia.Media.TextWrapping.Wrap;
+
+            TextBox box = new TextBox();
+            box.PasswordChar = '\u2022';
+
+            CheckBox show = new CheckBox();
+            show.Content = "Show password";
+            show.IsCheckedChanged += delegate { box.PasswordChar = show.IsChecked == true ? '\0' : '\u2022'; };
+
+            Button ok = new Button();
+            ok.Content = "OK";
+            ok.MinWidth = 90;
+            ok.IsDefault = true;
+            ok.Click += delegate { if (box.Text != null && box.Text.Length > 0) result = box.Text; w.Close(); };
+            Button cancel = new Button();
+            cancel.Content = "Cancel";
+            cancel.MinWidth = 90;
+            cancel.IsCancel = true;
+            cancel.Click += delegate { w.Close(); };
+
+            StackPanel buttons = new StackPanel();
+            buttons.Orientation = Orientation.Horizontal;
+            buttons.HorizontalAlignment = HorizontalAlignment.Right;
+            buttons.Spacing = 8;
+            buttons.Children.Add(cancel);
+            buttons.Children.Add(ok);
+
+            StackPanel root = new StackPanel();
+            root.Margin = new Thickness(20);
+            root.Spacing = 12;
+            root.Children.Add(body);
+            root.Children.Add(box);
+            root.Children.Add(show);
+            root.Children.Add(buttons);
+            w.Content = root;
+
+            w.Opened += delegate { box.Focus(); };
+            await w.ShowDialog(owner);
+            return result;
+        }
+
         public static Task<bool> Info(Window owner, string title, string text)
         {
             return Ask(owner, title, text, "OK", null);
