@@ -37,7 +37,7 @@ jobs:
 
       - name: Test dependencies (optional AES and Zstandard test archives)
         shell: pwsh
-        run: python -m pip install pyzipper zstandard
+        run: python -m pip install pyzipper zstandard rarfile
 
       - name: Run end-to-end tests
         shell: pwsh
@@ -78,7 +78,7 @@ jobs:
         run: dotnet build tests/ChopUnpack.TestRunner/ChopUnpack.TestRunner.csproj -c Release -p:ChopTarget=net10.0 -o testout
 
       - name: Test dependencies (optional AES and Zstandard test archives)
-        run: python3 -m pip install --break-system-packages pyzipper zstandard || python3 -m pip install pyzipper zstandard
+        run: python3 -m pip install --break-system-packages pyzipper zstandard || python3 -m pip install pyzipper zstandard rarfile
 
       - name: Run end-to-end tests on macOS
         run: python3 tests/run_tests.py "dotnet testout/TestRunner.dll" "$RUNNER_TEMP/chop-tests"
