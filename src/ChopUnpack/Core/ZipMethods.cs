@@ -10,11 +10,11 @@ namespace ChopUnpack.Core
     /// <summary>The ZIP compression methods ChopUnpack can read.</summary>
     internal static class ZipMethods
     {
-        public const string SupportedList = "Store (0), Deflate (8), Deflate64 (9), bzip2 (12), LZMA (14)";
+        public const string SupportedList = "Store (0), Deflate (8), Deflate64 (9), bzip2 (12), LZMA (14), Zstandard (93)";
 
         public static bool IsSupported(int method)
         {
-            return method == 0 || method == 8 || method == 9 || method == 12 || method == 14;
+            return method == 0 || method == 8 || method == 9 || method == 12 || method == 14 || method == 93;
         }
 
         public static string Name(int method)
@@ -26,6 +26,7 @@ namespace ChopUnpack.Core
                 case 9: return "Deflate64";
                 case 12: return "bzip2";
                 case 14: return "LZMA";
+                case 93: return "Zstandard";
                 default: return "method " + method;
             }
         }
@@ -39,6 +40,7 @@ namespace ChopUnpack.Core
                 case 9: return new InflateStream(compressed, true);
                 case 12: return new Bzip2Stream(compressed);
                 case 14: return new LzmaStream(compressed, b.UnpLength);
+                case 93: return new ZstdStream(compressed);
                 default: throw new ChopException("Unsupported ZIP compression method " + b.Method + ".");
             }
         }
@@ -58,6 +60,8 @@ namespace ChopUnpack.Core
                 return Bzip2Stream.Measure(s, out comp, out unc, out crc);
             if (method == 14)
                 return LzmaStream.Measure(s, out comp, out unc, out crc);
+            if (method == 93)
+                return ZstdStream.Measure(s, out comp, out unc, out crc);
             return false;
         }
     }

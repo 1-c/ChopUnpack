@@ -163,7 +163,7 @@ def main():
     for n in names:
         print("testing", n)
         test_basic(ctx, arcdir, n)
-    for n in ["zip_store.zip", "zip_deflate.zip", "zip_stream.zip", "zip_stream_store.zip", "zip_stream_mixed.zip", "zip_stream_zip64.zip", "zip_deflate64.zip", "zip_deflate64_stream.zip", "zip_bzip2.zip", "zip_bzip2_stream.zip", "zip_lzma.zip", "zip_lzma_stream.zip", "zip_zipcrypto.zip", "zip_aes256.zip", "tar_gnu.tar", "rar4_store.rar", "rar5_store.rar", "iso_joliet.iso", "iso_plain.iso"]:
+    for n in ["zip_store.zip", "zip_deflate.zip", "zip_stream.zip", "zip_stream_store.zip", "zip_stream_mixed.zip", "zip_stream_zip64.zip", "zip_deflate64.zip", "zip_deflate64_stream.zip", "zip_bzip2.zip", "zip_bzip2_stream.zip", "zip_lzma.zip", "zip_lzma_stream.zip", "zip_zstd.zip", "zip_zstd_stream.zip", "zip_zipcrypto.zip", "zip_aes256.zip", "tar_gnu.tar", "rar4_store.rar", "rar5_store.rar", "iso_joliet.iso", "iso_plain.iso"]:
         print("resume", n)
         test_resume(ctx, arcdir, n)
     for n in sorted(os.listdir(arcdir)):

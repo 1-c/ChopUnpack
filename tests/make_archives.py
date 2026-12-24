@@ -663,6 +663,36 @@ def main(out):
     # password-protected ZIPs: ZipCrypto (Info-ZIP) and WinZip AES (pyzipper), plain and stream-written
     make_encrypted(p, files, small)
 
+    # Zstandard (method 93): several levels, with and without checksum/content size, multi-block, stream-written
+    try:
+        import zstandard
+    except ImportError:
+        zstandard = None
+        print("note: zstandard not installed, Zstandard test archives skipped")
+    if zstandard:
+        zfiles = dict(bzfiles)
+        zfiles["text/words.txt"] = b" ".join(b"word%d" % (i * 7919 % 1000) for i in range(60000))
+        zfiles["text/lorem.txt"] = (b"The quick brown fox jumps over the lazy dog. " * 4000) + bytes(range(256)) * 50
+        zents = []
+        for i, (name, data) in enumerate(zfiles.items()):
+            level = (1, 3, 9, 19, -5)[i % 5]
+            if i % 3 == 2:
+                cobj = zstandard.ZstdCompressor(level=level, write_checksum=True).compressobj()   # no content size in the header
+                comp = cobj.compress(data) + cobj.flush()
+            else:
+                comp = zstandard.ZstdCompressor(level=level, write_checksum=(i % 2 == 0)).compress(data)
+            zents.append(dict(name=name, method=93, cdata=comp, crc=zlib.crc32(data) & 0xFFFFFFFF, usize=len(data)))
+        raw_zip(p("zip_zstd.zip"), zents)
+        manifest(p("zip_zstd.zip"), "completed", zfiles)
+        raw_zip(p("zip_zstd_stream.zip"), zents, stream=True)
+        manifest(p("zip_zstd_stream.zip"), "completed", zfiles)
+        bad = [dict(e) for e in zents]
+        bad[-1]["cdata"] = bytearray(bad[-1]["cdata"])
+        bad[-1]["cdata"][len(bad[-1]["cdata"]) // 2] ^= 0x5A
+        bad[-1]["cdata"] = bytes(bad[-1]["cdata"])
+        raw_zip(p("zip_zstd_corrupt.zip"), bad)
+        manifest(p("zip_zstd_corrupt.zip"), "stopped", {k: v for k, v in zfiles.items()} if False else {}, "damaged Zstandard data must never be cut")
+
     # TAR family
     tfiles = dict(small)
     tfiles["dir1/" + "long_name_" * 14 + ".bin"] = b"long name payload"
