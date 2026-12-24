@@ -13,6 +13,8 @@ namespace ChopUnpack.Mac
     internal static class AppInfo
     {
         public const string Copyright = "Copyright (c) 2026 1-c";
+        public static string Title { get { return "ChopUnpack v" + Version; } }
+
         public const string Url = "github.com/1-c/ChopUnpack";
 
         public static string Version

@@ -293,14 +293,14 @@ namespace ChopUnpack.Mac
 
         private void OnDragOver(object sender, DragEventArgs e)
         {
-            bool ok = !running && e.Data.Contains(DataFormats.Files);
+            bool ok = !running && e.DataTransfer.Contains(DataFormat.File);
             e.DragEffects = ok ? DragDropEffects.Copy : DragDropEffects.None;
         }
 
         private void OnDrop(object sender, DragEventArgs e)
         {
             if (running) return;
-            IEnumerable<IStorageItem> items = e.Data.GetFiles();
+            IEnumerable<IStorageItem> items = e.DataTransfer.TryGetFiles();
             if (items == null) return;
             foreach (IStorageItem item in items)
             {
@@ -335,41 +335,43 @@ namespace ChopUnpack.Mac
             string dest = (txtDest.Text ?? "").Trim().Trim('"');
             if (archive.Length == 0 || !File.Exists(archive))
             {
-                await Dialogs.Info(this, "ChopUnpack", "Please choose an existing archive file.");
+                await Dialogs.Info(this, AppInfo.Title, "Please choose an existing archive file.");
                 return;
             }
             if (dest.Length == 0)
             {
-                await Dialogs.Info(this, "ChopUnpack", "Please choose the folder to extract into.");
+                await Dialogs.Info(this, AppInfo.Title, "Please choose the folder to extract into.");
                 return;
             }
             try { Path.GetFullPath(dest); }
             catch (Exception)
             {
-                await Dialogs.Info(this, "ChopUnpack", "The destination folder is not a valid path.");
+                await Dialogs.Info(this, AppInfo.Title, "The destination folder is not a valid path.");
                 return;
             }
             double bufferGb;
             if (!TryParseGb(txtBuffer.Text, out bufferGb))
             {
-                await Dialogs.Info(this, "ChopUnpack", "The free-space cushion must be a number of gigabytes, for example 5.");
+                await Dialogs.Info(this, AppInfo.Title, "The free-space cushion must be a number of gigabytes, for example 5.");
                 return;
             }
 
             int snapshots = await Task.Run(() => TimeMachine.CountLocalSnapshots(archive));
 
-            string warning =
-                "ChopUnpack extracts files from the END of the archive and permanently cuts each one off the archive as soon as it has been extracted and verified.\n\n"
-                + "The archive file will be destroyed by this process and cannot be restored.\n\n"
-                + "If you stop part-way, the files already extracted stay in the destination folder and the remaining ones stay in the (shortened) archive; "
-                + "start again with the same archive to continue.\n\n"
-                + "Files with the same names in the destination folder will be overwritten.";
+            // Look at the archive first (without changing it) so the warning can match its format.
+            PreflightInfo pre = await Task.Run(() => Preflight.Inspect(archive));
+            if (pre.Error != null)
+            {
+                await Dialogs.Info(this, AppInfo.Title, pre.Error);
+                return;
+            }
+            string warning = pre.Warning;
             if (snapshots > 0)
                 warning += "\n\nNote: this Mac has " + snapshots + " Time Machine local snapshot(s) on this drive. Snapshots keep the old archive data, "
                     + "so cutting the archive may NOT free space until they are removed. You can list them with \"tmutil listlocalsnapshots /\" in Terminal.";
             warning += "\n\nContinue?";
 
-            if (!await Dialogs.Ask(this, "ChopUnpack - archive will be consumed", warning, "Start", "Cancel")) return;
+            if (!await Dialogs.Ask(this, AppInfo.Title + " - archive will be consumed", warning, "Start", "Cancel")) return;
 
             ExtractOptions options = new ExtractOptions();
             options.Archive = archive;
@@ -471,7 +473,7 @@ namespace ChopUnpack.Mac
                         : "");
                     break;
             }
-            if (!closeRequested) await Dialogs.Info(this, "ChopUnpack", text);
+            if (!closeRequested) await Dialogs.Info(this, AppInfo.Title, text);
         }
 
         private void RequestCancel()
@@ -504,7 +506,7 @@ namespace ChopUnpack.Mac
         {
             if (!running || closeConfirmed) return;
             e.Cancel = true;
-            bool stop = await Dialogs.Ask(this, "ChopUnpack",
+            bool stop = await Dialogs.Ask(this, AppInfo.Title,
                 "Extraction is still running. Stop it and quit?\n\nFiles already extracted stay in the destination folder; the rest stays in the shortened archive so you can continue later.",
                 "Stop and quit", "Keep running");
             if (stop)

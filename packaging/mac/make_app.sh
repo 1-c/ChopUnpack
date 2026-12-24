@@ -26,7 +26,29 @@ chmod +x "$APP/Contents/MacOS/ChopUnpack" "$APP/Contents/Resources/arm64/ChopUnp
 cp "$ICNS" "$APP/Contents/Resources/ChopUnpack.icns"
 
 # Debugger/crash-dump helpers that the app never loads.
-rm -f "$APP"/Contents/Resources/*/libmscordaccore.dylib "$APP"/Contents/Resources/*/libmscordbi.dylib
+rm -f "$APP"/Contents/Resources/*/libmscordaccore.dylib "$APP"/Contents/Resources/*/libmscordbi.dylib \
+      "$APP"/Contents/Resources/*/libdbgshim.dylib "$APP"/Contents/Resources/*/createdump
+
+# Some native libraries (the graphics engine, for example) come as "fat" files that hold both an Apple-silicon and an
+# Intel copy. Each folder only ever loads its own CPU's copy, so keep just that one.
+thin() {
+  local dir="$1" arch="$2" f archs
+  while IFS= read -r f; do
+    if file "$f" | grep -q "Mach-O"; then
+      archs="$(lipo -archs "$f" 2>/dev/null || true)"
+      case "$archs" in
+        *" "*) lipo "$f" -thin "$arch" -output "$f.thin" && mv "$f.thin" "$f" ;;
+      esac
+    fi
+  done < <(find "$dir" -type f)
+}
+if command -v lipo >/dev/null 2>&1; then
+  thin "$APP/Contents/Resources/arm64" arm64
+  thin "$APP/Contents/Resources/x64" x86_64
+fi
+
+echo "largest files in the app:"
+find "$APP/Contents" -type f -exec du -k {} + | sort -rn | head -12 | awk '{printf "  %7.1f MB  %s\n", $1/1024, $2}'
 
 # Info.plist wants a plain numeric version (1.2.3); strip any "-suffix"
 PLIST_VERSION="${VERSION%%-*}"

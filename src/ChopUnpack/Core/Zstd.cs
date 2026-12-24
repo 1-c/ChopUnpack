@@ -238,7 +238,7 @@ namespace ChopUnpack.Core
         public bool Finished { get { return _frameDone && _pendLen == 0; } }
         public long BytesConsumed { get { return _consumed; } }
 
-        private byte[] ReadExactly(byte[] dst, int off, int n)
+        private byte[] ReadExact(byte[] dst, int off, int n)
         {
             int got = 0;
             while (got < n)
@@ -254,10 +254,10 @@ namespace ChopUnpack.Core
         private void ReadFrameHeader()
         {
             byte[] h = new byte[4];
-            ReadExactly(h, 0, 4);
+            ReadExact(h, 0, 4);
             if (h[0] != 0x28 || h[1] != 0xB5 || h[2] != 0x2F || h[3] != 0xFD) throw Bad("not a Zstandard frame");
             byte[] one = new byte[8];
-            ReadExactly(one, 0, 1);
+            ReadExact(one, 0, 1);
             int fhd = one[0];
             int fcsFlag = fhd >> 6;
             bool single = (fhd & 0x20) != 0;
@@ -268,7 +268,7 @@ namespace ChopUnpack.Core
             long window = 0;
             if (!single)
             {
-                ReadExactly(one, 0, 1);
+                ReadExact(one, 0, 1);
                 int wd = one[0];
                 int exponent = wd >> 3, mantissa = wd & 7;
                 long baseSize = 1L << (10 + exponent);
@@ -277,7 +277,7 @@ namespace ChopUnpack.Core
             if (dictFlag != 0)
             {
                 int dsz = dictFlag == 1 ? 1 : (dictFlag == 2 ? 2 : 4);
-                ReadExactly(one, 0, dsz);
+                ReadExact(one, 0, dsz);
                 long id = 0;
                 for (int i = 0; i < dsz; i++) id |= (long)one[i] << (8 * i);
                 if (id != 0) throw new ChopException("This Zstandard entry needs a dictionary, which is not supported.");
@@ -285,7 +285,7 @@ namespace ChopUnpack.Core
             int fcsSize = fcsFlag == 0 ? (single ? 1 : 0) : (fcsFlag == 1 ? 2 : (fcsFlag == 2 ? 4 : 8));
             if (fcsSize > 0)
             {
-                ReadExactly(one, 0, fcsSize);
+                ReadExact(one, 0, fcsSize);
                 long v = 0;
                 for (int i = 0; i < fcsSize; i++) v |= (long)one[i] << (8 * i);
                 if (fcsFlag == 1) v += 256;
@@ -312,7 +312,7 @@ namespace ChopUnpack.Core
             if (!_headerRead) ReadFrameHeader();
 
             byte[] bh = new byte[3];
-            ReadExactly(bh, 0, 3);
+            ReadExact(bh, 0, 3);
             int hdr = bh[0] | (bh[1] << 8) | (bh[2] << 16);
             bool last = (hdr & 1) != 0;
             int type = (hdr >> 1) & 3;
@@ -323,14 +323,14 @@ namespace ChopUnpack.Core
             if (type == 0)
             {
                 if (size > MaxBlock) throw Bad("block is too large");
-                ReadExactly(_block, 0, size);
+                ReadExact(_block, 0, size);
                 for (int i = 0; i < size; i++) { _ring[_wp] = _block[i]; _wp = (_wp + 1) & _mask; }
                 _pendLen = size;
             }
             else if (type == 1)
             {
                 if (size > MaxBlock) throw Bad("block is too large");
-                ReadExactly(_block, 0, 1);
+                ReadExact(_block, 0, 1);
                 byte v = _block[0];
                 for (int i = 0; i < size; i++) { _ring[_wp] = v; _wp = (_wp + 1) & _mask; }
                 _pendLen = size;
@@ -338,7 +338,7 @@ namespace ChopUnpack.Core
             else if (type == 2)
             {
                 if (size > MaxBlock) throw Bad("block is too large");
-                ReadExactly(_block, 0, size);
+                ReadExact(_block, 0, size);
                 _pendLen = DecodeCompressedBlock(size);
             }
             else throw Bad("reserved block type");
@@ -347,7 +347,7 @@ namespace ChopUnpack.Core
             if (last)
             {
                 _frameDone = true;
-                if (_hasChecksum) ReadExactly(new byte[4], 0, 4);
+                if (_hasChecksum) ReadExact(new byte[4], 0, 4);
                 if (_contentSize >= 0 && _totalOut != _contentSize) throw Bad("the content size does not match");
             }
         }

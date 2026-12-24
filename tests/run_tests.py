@@ -151,6 +151,24 @@ def test_keep(ctx, arcdir, name):
     ctx.check(tree(dest) == man["files"], label + "files correct")
 
 
+def test_preflight(ctx, arcdir):
+    cases = [("zip_deflate.zip", "ZIP", "True", ""), ("zip_stream.zip", "ZIP", "True", ""), ("zip_aes256.zip", "ZIP", "True", ""),
+             ("zip_zipcrypto_stream.zip", "ZIP", "False", ""), ("rar5_store.rar", "RAR 5.0", "True", ""), ("rar4_enc.rar", "RAR 4.x", "True", ""),
+             ("tar_gnu.tar", "TAR", "True", ""), ("iso_plain.iso", "ISO", "True", ""), ("rar5_compressed.rar", "", "True", "compression")]
+    for name, fmt, resume, err in cases:
+        arc = os.path.join(arcdir, name)
+        if not os.path.exists(arc):
+            continue
+        p = subprocess.run(ctx.runner + ["--preflight", arc], capture_output=True, text=True)
+        out = p.stdout + p.stderr
+        label = "[" + name + " preflight] "
+        if err:
+            ctx.check("error=" in out and err in out.split("error=", 1)[1].split("\n", 1)[0], label + "refused with a reason", out[-200:])
+        else:
+            ctx.check("format=" + fmt in out and "resume=" + resume in out, label + "format and resume detected", out[:200])
+            ctx.check("destroyed" in out and "Continue" not in out, label + "warning text present", out[-200:])
+
+
 def main():
     runner = sys.argv[1]
     work = sys.argv[2] if len(sys.argv) > 2 else os.path.join(HERE, "_work")
@@ -164,11 +182,12 @@ def main():
         print("testing", n)
         test_basic(ctx, arcdir, n)
     present = lambda names: [n for n in names if os.path.exists(os.path.join(arcdir, n))]
-    for n in present(["zip_store.zip", "zip_deflate.zip", "zip_stream.zip", "zip_stream_store.zip", "zip_stream_mixed.zip", "zip_stream_zip64.zip", "zip_deflate64.zip", "zip_deflate64_stream.zip", "zip_bzip2.zip", "zip_bzip2_stream.zip", "zip_lzma.zip", "zip_lzma_stream.zip", "zip_zstd.zip", "zip_zstd_stream.zip", "zip_zipcrypto.zip", "zip_aes256.zip", "tar_gnu.tar", "rar4_store.rar", "rar5_store.rar", "iso_joliet.iso", "iso_plain.iso"]):
+    for n in present(["zip_store.zip", "zip_deflate.zip", "zip_stream.zip", "zip_stream_store.zip", "zip_stream_mixed.zip", "zip_stream_zip64.zip", "zip_deflate64.zip", "zip_deflate64_stream.zip", "zip_bzip2.zip", "zip_bzip2_stream.zip", "zip_lzma.zip", "zip_lzma_stream.zip", "zip_zstd.zip", "zip_zstd_stream.zip", "zip_zipcrypto.zip", "zip_aes256.zip", "tar_gnu.tar", "rar4_store.rar", "rar5_store.rar", "rar4_enc.rar", "rar5_enc.rar", "rar5_enc_nocheck.rar", "iso_joliet.iso", "iso_plain.iso"]):
         print("resume", n)
         test_resume(ctx, arcdir, n)
+    test_preflight(ctx, arcdir)
     for n in sorted(os.listdir(arcdir)):
-        if n.endswith(".zip") and ("crypto" in n or "aes" in n) and "corrupt" not in n:
+        if (n.endswith(".zip") and ("crypto" in n or "aes" in n) or (n.endswith(".rar") and n.startswith(("rar4_enc", "rar5_enc")))) and "corrupt" not in n:
             test_password(ctx, arcdir, n)
     for n in ["zip_deflate.zip", "rar5_store.rar"]:
         test_no_space(ctx, arcdir, n)

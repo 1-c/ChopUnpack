@@ -41,6 +41,24 @@ namespace ChopUnpack.Core
         /// <summary>ZIP DOS time of the entry (used by the ZipCrypto password check).</summary>
         public ushort DosTime;
 
+        /// <summary>RAR data encryption: 0 = none, 3 = RAR 3/4 (AES-128), 5 = RAR 5 (AES-256).</summary>
+        public int RarEnc;
+
+        /// <summary>RAR key-derivation salt (8 bytes for RAR 3/4, 16 for RAR 5; null when the entry has none).</summary>
+        public byte[] RarSalt;
+
+        /// <summary>RAR 5 initialisation vector (16 bytes).</summary>
+        public byte[] RarIv;
+
+        /// <summary>RAR 5 key-derivation cost, as a power of two.</summary>
+        public int RarKdfLog2;
+
+        /// <summary>RAR 5 password check value (12 bytes), or null.</summary>
+        public byte[] RarCheck;
+
+        /// <summary>RAR 5: the stored CRC-32 is a keyed digest of the real one.</summary>
+        public bool RarTweaked;
+
         /// <summary>First offset after the entry's data.</summary>
         public long End { get { return DataStart + DataLength; } }
     }
@@ -58,6 +76,18 @@ namespace ChopUnpack.Core
         /// When false, some trailing bytes could not be understood and the archive is never deleted automatically.
         /// </summary>
         public bool CleanEnd;
+
+        /// <summary>At least one ZIP entry keeps its size and CRC after its data (a "stream-written" ZIP).</summary>
+        public bool StreamWritten;
+
+        /// <summary>
+        /// A stopped run could not be continued: the archive needs its index (which the first cut removes)
+        /// to find where encrypted, stream-written entries end.
+        /// </summary>
+        public bool ResumeBlocked;
+
+        /// <summary>At least one file in the archive needs a password.</summary>
+        public bool Encrypted;
     }
 
     /// <summary>An expected, user-presentable failure (unsupported format, no space, ...).</summary>
@@ -76,6 +106,7 @@ namespace ChopUnpack.Core
     public sealed class WrongPasswordException : ChopException
     {
         public WrongPasswordException() : base("The password is wrong for this archive. Nothing was changed for that file.") { }
+        public WrongPasswordException(string message) : base(message) { }
     }
 
     public enum LogLevel

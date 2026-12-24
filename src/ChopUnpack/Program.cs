@@ -12,6 +12,8 @@ namespace ChopUnpack
         public const string Copyright = "Copyright (c) 2026 1-c";
         public const string Url = "https://github.com/1-c/ChopUnpack";
 
+        public static string Title { get { return "ChopUnpack v" + Version; } }
+
         public static string Version
         {
             get
@@ -36,7 +38,7 @@ namespace ChopUnpack
             Application.SetCompatibleTextRenderingDefault(false);
             Application.ThreadException += delegate (object sender, System.Threading.ThreadExceptionEventArgs e)
             {
-                MessageBox.Show("Unexpected error:\n\n" + e.Exception.Message, "ChopUnpack", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show("Unexpected error:\n\n" + e.Exception.Message, AppInfo.Title, MessageBoxButtons.OK, MessageBoxIcon.Error);
             };
             Application.Run(new MainForm(args));
         }

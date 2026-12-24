@@ -64,7 +64,7 @@ namespace ChopUnpack.Mac
             string result = null;
 
             Window w = new Window();
-            w.Title = "ChopUnpack - password";
+            w.Title = AppInfo.Title + " - password";
             w.Width = 420;
             w.SizeToContent = SizeToContent.Height;
             w.CanResize = false;

@@ -11,6 +11,15 @@ internal static class Program
 {
     private static int Main(string[] a)
     {
+        if (a.Length == 2 && a[0] == "--preflight")
+        {
+            PreflightInfo pf = Preflight.Inspect(a[1]);
+            Console.WriteLine("PREFLIGHT format=" + pf.Format + " files=" + pf.Files + " resume=" + pf.CanResume + " encrypted=" + pf.Encrypted
+                + " error=" + (pf.Error ?? ""));
+            Console.WriteLine(pf.Warning);
+            return 0;
+        }
+
         if (a.Length < 2)
         {
             Console.WriteLine("usage: TestRunner <archive> <dest> [--no-crc] [--keep] [--buffer BYTES] [--free BYTES] [--cancel-after N] [--password PW]");

@@ -48,7 +48,7 @@ namespace ChopUnpack
 
         public MainForm(string[] args)
         {
-            Text = "ChopUnpack " + AppInfo.Version;
+            Text = AppInfo.Title;
             AutoScaleDimensions = new SizeF(96F, 96F);
             AutoScaleMode = AutoScaleMode.Dpi;
             Font = SystemFonts.MessageBoxFont;
@@ -211,7 +211,7 @@ namespace ChopUnpack
 
             // footer
             lnkAbout.AutoSize = true;
-            lnkAbout.Text = "ChopUnpack " + AppInfo.Version + "  -  " + AppInfo.Copyright + "  -  MIT License  -  github.com/1-c/ChopUnpack";
+            lnkAbout.Text = AppInfo.Title + "  -  " + AppInfo.Copyright + "  -  MIT License  -  github.com/1-c/ChopUnpack";
             lnkAbout.Margin = new Padding(3, 6, 3, 0);
             root.Controls.Add(lnkAbout, 0, 5);
 
@@ -342,30 +342,33 @@ namespace ChopUnpack
             string dest = txtDest.Text.Trim().Trim('"');
             if (archive.Length == 0 || !File.Exists(archive))
             {
-                MessageBox.Show(this, "Please choose an existing archive file.", "ChopUnpack", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(this, "Please choose an existing archive file.", AppInfo.Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
             if (dest.Length == 0)
             {
-                MessageBox.Show(this, "Please choose the folder to extract into.", "ChopUnpack", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(this, "Please choose the folder to extract into.", AppInfo.Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
             try { Path.GetFullPath(dest); }
             catch (Exception)
             {
-                MessageBox.Show(this, "The destination folder is not a valid path.", "ChopUnpack", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(this, "The destination folder is not a valid path.", AppInfo.Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
 
-            string warning =
-                "ChopUnpack extracts files from the END of the archive and permanently cuts each one off the archive as soon as it has been extracted and verified.\n\n"
-                + "The archive file will be destroyed by this process and cannot be restored.\n\n"
-                + "If you stop part-way, the files already extracted stay in the destination folder and the remaining ones stay in the (shortened) archive; "
-                + "start again with the same archive to continue.\n\n"
-                + "Files with the same names in the destination folder will be overwritten.\n\n"
-                + "Continue?";
-            if (MessageBox.Show(this, warning, "ChopUnpack - archive will be consumed", MessageBoxButtons.YesNo,
-                    MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+            // Look at the archive first (without changing it) so the warning can match its format.
+            btnStart.Enabled = false;
+            PreflightInfo pre;
+            try { pre = await Task.Run(() => Preflight.Inspect(archive)); }
+            finally { btnStart.Enabled = true; }
+            if (pre.Error != null)
+            {
+                MessageBox.Show(this, pre.Error, AppInfo.Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            if (MessageBox.Show(this, pre.Warning + "\n\nContinue?", AppInfo.Title + " - archive will be consumed", MessageBoxButtons.YesNo,
+                    pre.CanResume ? MessageBoxIcon.Warning : MessageBoxIcon.Stop, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
                 return;
 
             ExtractOptions options = new ExtractOptions();
@@ -445,7 +448,7 @@ namespace ChopUnpack
         {
             using (Form f = new Form())
             {
-                f.Text = "ChopUnpack - password";
+                f.Text = AppInfo.Title + " - password";
                 f.FormBorderStyle = FormBorderStyle.FixedDialog;
                 f.StartPosition = FormStartPosition.CenterParent;
                 f.MaximizeBox = false;
@@ -512,7 +515,7 @@ namespace ChopUnpack
                     icon = MessageBoxIcon.Error;
                     break;
             }
-            if (!closeRequested) MessageBox.Show(this, text, "ChopUnpack", MessageBoxButtons.OK, icon);
+            if (!closeRequested) MessageBox.Show(this, text, AppInfo.Title, MessageBoxButtons.OK, icon);
         }
 
         private void RequestCancel()
@@ -546,7 +549,7 @@ namespace ChopUnpack
             if (!running) return;
             DialogResult answer = MessageBox.Show(this,
                 "Extraction is still running. Stop it and close?\n\nFiles already extracted stay in the destination folder; the rest stays in the shortened archive so you can continue later.",
-                "ChopUnpack", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+                AppInfo.Title, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
             e.Cancel = true;
             if (answer == DialogResult.Yes)
             {

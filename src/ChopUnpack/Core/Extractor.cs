@@ -111,7 +111,7 @@ namespace ChopUnpack.Core
                 _password = o.Password;
                 if (string.IsNullOrEmpty(o.Password))
                     foreach (ArchiveBlock eb in map.Blocks)
-                        if (eb.EncMode != 0) throw new PasswordRequiredException();
+                        if (eb.EncMode != 0 || eb.RarEnc != 0) throw new PasswordRequiredException();
                 Say(LogLevel.Info, "Format: " + map.FormatName + " | " + map.Blocks.Count + " file(s) mapped.");
                 int shown = 0;
                 foreach (string w in map.Warnings)
@@ -362,7 +362,7 @@ namespace ChopUnpack.Core
             {
                 outFs = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16, FileOptions.SequentialScan);
 
-                bool doCrc = verifyCrc && b.HasCrc;
+                bool doCrc = (verifyCrc || b.EncMode == 1 || b.RarEnc != 0) && b.HasCrc; // a password can only be confirmed by the CRC for some formats
                 uint crc = Crc32.Seed;
                 long remaining = b.UnpLength;
                 long written = 0;
@@ -375,6 +375,8 @@ namespace ChopUnpack.Core
                 Stream comp;
                 if (b.EncMode != 0)
                     comp = ZipCrypt.Open(b, new BoundedStream(fs, b.DataStart, b.DataLength), _password, out verifier);
+                else if (b.RarEnc != 0)
+                    comp = RarCrypt.Open(b, new BoundedStream(fs, b.DataStart, b.DataLength), _password);
                 else
                     comp = null;
                 if (b.Method != 0)
@@ -430,7 +432,13 @@ namespace ChopUnpack.Core
 
                 if (verifier != null) verifier.Verify();
 
-                if (doCrc && (crc ^ 0xFFFFFFFFu) != b.Crc)
+                uint finalCrc = crc ^ 0xFFFFFFFFu;
+                ICrcTransform tweak = src as ICrcTransform;
+                if (tweak != null) finalCrc = tweak.Transform(finalCrc);
+                if (doCrc && finalCrc != b.Crc && b.RarEnc != 0)
+                    throw new WrongPasswordException("The password is wrong, or the data of \"" + b.Name
+                        + "\" is damaged (a RAR archive cannot tell the two apart). Nothing was cut off for this file.");
+                if (doCrc && finalCrc != b.Crc)
                     throw new ChopException(b.EncMode != 0
                         ? "CRC check failed for \"" + b.Name + "\" (the data is damaged, or the password is wrong). Nothing was cut off for this file."
                         : "CRC check failed for \"" + b.Name + "\" (the data is damaged, or the entry is encrypted). Nothing was cut off for this file.");

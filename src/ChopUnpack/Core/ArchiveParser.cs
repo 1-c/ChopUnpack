@@ -196,7 +196,7 @@ namespace ChopUnpack.Core
 
                 if (headType == 5) { map.CleanEnd = true; break; } // end of archive
                 if (headType == 4)
-                    throw new ChopException("This RAR archive has encrypted headers, which is not supported.");
+                    throw new ChopException("This RAR archive has encrypted headers (even the file names are hidden), which is not supported.");
 
                 if (headType == 2)
                 {
@@ -225,6 +225,9 @@ namespace ChopUnpack.Core
                     else
                     {
                         bool encrypted = false, redirect = false;
+                        byte[] encSalt = null, encIv = null, encCheck = null;
+                        int encKdf = 0;
+                        bool encTweaked = false;
                         long ep = headerEnd - extraSize;
                         while (extraSize > 0 && ep < headerEnd)
                         {
@@ -233,12 +236,26 @@ namespace ChopUnpack.Core
                             long recStart = fs.Position;
                             long recType = ReadVint(br);
                             if (recSize <= 0 || recType < 0) break;
-                            if (recType == 1) encrypted = true;
+                            if (recType == 1)
+                            {
+                                encrypted = true;
+                                long algo = NeedVint(br);
+                                long eflags = NeedVint(br);
+                                if (algo != 0)
+                                    throw new ChopException("This RAR archive uses an encryption method ChopUnpack does not know.");
+                                encKdf = br.ReadByte();
+                                encSalt = br.ReadBytes(16);
+                                encIv = br.ReadBytes(16);
+                                if ((eflags & 0x01) != 0) encCheck = br.ReadBytes(12);
+                                encTweaked = (eflags & 0x02) != 0;
+                                if (encSalt.Length != 16 || encIv.Length != 16 || (encCheck != null && encCheck.Length != 12))
+                                    throw new ChopException("The encryption record of RAR entry \"" + name + "\" is damaged.");
+                                if (encKdf > 24)
+                                    throw new ChopException("This RAR archive asks for an unusually expensive password check; refusing it.");
+                            }
                             if (recType == 5) redirect = true;
                             ep = recStart + recSize;
                         }
-                        if (encrypted)
-                            throw new ChopException("This RAR archive contains encrypted files, which is not supported.");
                         if (redirect)
                         {
                             map.Warnings.Add("Skipped link entry: " + name);
@@ -248,10 +265,29 @@ namespace ChopUnpack.Core
                             if ((fileFlags & 0x0008) != 0)
                                 throw new ChopException("RAR entry \"" + name + "\" has an unknown unpacked size, which is not supported.");
                             int compMethod = (int)((compInfo >> 7) & 0x07);
-                            if (compMethod != 0 || unpSize != dataSize)
+                            if (compMethod != 0)
+                                throw new ChopException("This RAR 5.0 archive uses compression (method " + compMethod
+                                    + "). Only Store (-m0) RAR archives are supported.");
+                            if (encrypted)
+                            {
+                                if (!hasCrc)
+                                    throw new ChopException("RAR entry \"" + name + "\" is encrypted and has no CRC-32 to check it with (it only has a BLAKE2 hash), which is not supported.");
+                                if (dataSize % 16 != 0 || dataSize < unpSize || dataSize - unpSize > 16)
+                                    throw new ChopException("RAR entry \"" + name + "\" is inconsistent (stored size differs from its real size).");
+                            }
+                            else if (unpSize != dataSize)
                                 throw new ChopException("This RAR 5.0 archive uses compression (method " + compMethod
                                     + "). Only Store (-m0) RAR archives are supported.");
                             ArchiveBlock b = new ArchiveBlock();
+                            if (encrypted)
+                            {
+                                b.RarEnc = 5;
+                                b.RarSalt = encSalt;
+                                b.RarIv = encIv;
+                                b.RarKdfLog2 = encKdf;
+                                b.RarCheck = encCheck;
+                                b.RarTweaked = encTweaked;
+                            }
                             b.Name = name;
                             b.BlockStart = pos;
                             b.DataStart = headerEnd;
@@ -300,7 +336,7 @@ namespace ChopUnpack.Core
                     if ((headFlags & 0x0001) != 0)
                         throw new ChopException("This RAR archive is part of a multi-volume set. Multi-volume archives are not supported.");
                     if ((headFlags & 0x0080) != 0)
-                        throw new ChopException("This RAR archive has encrypted headers, which is not supported.");
+                        throw new ChopException("This RAR archive has encrypted headers (even the file names are hidden), which is not supported.");
                 }
 
                 if (headType == 0x74)
@@ -312,7 +348,7 @@ namespace ChopUnpack.Core
                     int hostOs = br.ReadByte();                  // 15
                     uint crc = br.ReadUInt32();                  // 16
                     br.ReadUInt32();                             // 20 file time
-                    br.ReadByte();                               // 24 unpack version
+                    int unpVer = br.ReadByte();                  // 24 unpack version
                     int method = br.ReadByte();                  // 25
                     int nameSize = br.ReadUInt16();              // 26
                     uint attr = br.ReadUInt32();                 // 28
@@ -331,6 +367,9 @@ namespace ChopUnpack.Core
                     if (pos + nameOffset + nameSize > pos + headSize) break;
 
                     byte[] nameBytes = br.ReadBytes(nameSize);
+                    byte[] salt4 = null;
+                    if ((headFlags & 0x0400) != 0 && pos + nameOffset + nameSize + 8 <= pos + headSize)
+                        salt4 = br.ReadBytes(8);
                     string name;
                     int nul = Array.IndexOf(nameBytes, (byte)0);
                     if ((headFlags & 0x0200) != 0 && nul >= 0 && nul + 1 < nameBytes.Length)
@@ -350,11 +389,17 @@ namespace ChopUnpack.Core
                     {
                         if ((headFlags & 0x0003) != 0)
                             throw new ChopException("This RAR archive is split across several volumes. Multi-volume archives are not supported.");
-                        if ((headFlags & 0x0004) != 0)
-                            throw new ChopException("This RAR archive contains encrypted files, which is not supported.");
+                        bool enc4 = (headFlags & 0x0004) != 0;
+                        if (enc4 && unpVer < 29)
+                            throw new ChopException("This RAR archive uses the old RAR 1.x/2.x encryption, which is not supported.");
                         if (method != 0x30)
                             throw new ChopException("This RAR 4.x archive uses compression. Only Store (-m0) RAR archives are supported.");
-                        if (unpSize != addSize)
+                        if (enc4)
+                        {
+                            if (addSize % 16 != 0 || addSize < unpSize || addSize - unpSize > 16)
+                                throw new ChopException("RAR entry \"" + name + "\" is inconsistent (stored size differs from its real size).");
+                        }
+                        else if (unpSize != addSize)
                             throw new ChopException("RAR entry \"" + name + "\" is inconsistent (stored size differs from its real size).");
 
                         ArchiveBlock b = new ArchiveBlock();
@@ -365,6 +410,11 @@ namespace ChopUnpack.Core
                         b.UnpLength = unpSize;
                         b.HasCrc = true;
                         b.Crc = crc;
+                        if (enc4)
+                        {
+                            b.RarEnc = 3;
+                            b.RarSalt = salt4;
+                        }
                         map.Blocks.Add(b);
                     }
                 }
@@ -799,6 +849,8 @@ namespace ChopUnpack.Core
                     if (cd != null) cd.TryGetValue(pos, out cde);
                     long descLen;
 
+                    map.StreamWritten = true;
+                    if (cde != null && encMode != 0) map.ResumeBlocked = true;
                     if (cde != null)
                     {
                         if (!string.Equals(cde.Name, name, StringComparison.Ordinal) || cde.Method != method)

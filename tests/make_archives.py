@@ -430,6 +430,106 @@ def write_rar5(path, files, method=0, with_dirs=True):
     open(path, "wb").write(out)
 
 
+
+# --------------------------------------------------------------------------- encrypted RAR (Store)
+
+def _aes_cbc(key, iv, data):
+    from Cryptodome.Cipher import AES
+    pad = (-len(data)) % 16
+    return AES.new(key, AES.MODE_CBC, iv).encrypt(data + b"\0" * pad)
+
+
+def _r5_keys(pw, salt, log2):
+    import hashlib
+    b = pw.encode("utf-8")
+    n = 1 << log2
+    return (hashlib.pbkdf2_hmac("sha256", b, salt, n), hashlib.pbkdf2_hmac("sha256", b, salt, n + 16),
+            hashlib.pbkdf2_hmac("sha256", b, salt, n + 32))
+
+
+def r5_enc_file(name, data, pw, rnd, log2=10, check=True, tweaked=True):
+    import hashlib, hmac
+    salt = bytes(rnd.randrange(256) for _ in range(16))
+    iv = bytes(rnd.randrange(256) for _ in range(16))
+    key, hkey, pchk = _r5_keys(pw, salt, log2)
+    crc = zlib.crc32(data) & 0xFFFFFFFF
+    if tweaked:
+        d = hmac.new(hkey, struct.pack("<I", crc), hashlib.sha256).digest()
+        crc = 0
+        for i, v in enumerate(d):
+            crc ^= v << ((i & 3) * 8)
+    enc = _aes_cbc(key, iv, data)
+    rec = vint(0) + vint((1 if check else 0) | (2 if tweaked else 0)) + bytes([log2]) + salt + iv
+    if check:
+        fold = bytearray(8)
+        for i, v in enumerate(pchk):
+            fold[i & 7] ^= v
+        rec += bytes(fold) + hashlib.sha256(bytes(fold)).digest()[:4]
+    extra = vint(len(rec) + 1) + vint(1) + rec
+    name_b = name.encode("utf-8")
+    body = vint(0x0004) + vint(len(data)) + vint(0x20) + struct.pack("<I", crc) + vint(0) + vint(1) + vint(len(name_b)) + name_b + extra
+    parts = vint(2) + vint(0x0003) + vint(len(extra)) + vint(len(enc)) + body
+    hs = vint(len(parts))
+    return struct.pack("<I", zlib.crc32(hs + parts) & 0xFFFFFFFF) + hs + parts + enc
+
+
+def write_rar5_enc(path, files, pw, seed=7, **kw):
+    rnd = random.Random(seed)
+    out = bytearray(b"Rar!\x1a\x07\x01\x00")
+    out += r5_block(1, 0, vint(0))
+    for name, data in files.items():
+        out += r5_enc_file(name, data, pw, rnd, **kw)
+    out += r5_block(5, 0, vint(0))
+    open(path, "wb").write(out)
+
+
+def r4_enc_file(name, data, pw, rnd):
+    import rarfile
+    salt = bytes(rnd.randrange(256) for _ in range(8))
+    key, iv = rarfile.rar3_s2k(pw, salt)
+    enc = _aes_cbc(key, iv, data)
+    name_b = name.replace("/", "\\").encode("utf-8")
+    flags = 0x8000 | 0x0004 | 0x0400
+    body = struct.pack("<IIBIIBBHI", len(enc), len(data), 2, zlib.crc32(data) & 0xFFFFFFFF,
+                       0x5A210000, 29, 0x30, len(name_b), 0x20) + name_b + salt
+    return r4_block(0x74, flags, body, enc)
+
+
+def write_rar4_enc(path, files, pw, seed=9):
+    rnd = random.Random(seed)
+    out = bytearray(b"Rar!\x1a\x07\x00")
+    out += r4_block(0x73, 0, struct.pack("<HI", 0, 0))
+    for name, data in files.items():
+        out += r4_file(name, data, 0x30) if False else r4_enc_file(name, data, pw, rnd)
+    out += r4_block(0x7B, 0x4000, b"")
+    open(path, "wb").write(out)
+
+
+def make_rar_encrypted(p, files, small):
+    try:
+        import Cryptodome, rarfile  # noqa: F401  (rarfile supplies the reference RAR 3 key derivation)
+    except ImportError:
+        print("note: Cryptodome/rarfile not installed, encrypted RAR test archives skipped")
+        return
+    ef = {k: v for k, v in files.items() if k != "empty.bin"}
+    for nm, kw in (("rar5_enc.rar", {}), ("rar5_enc_nocheck.rar", {"check": False}), ("rar5_enc_plain_crc.rar", {"tweaked": False}),
+                   ("rar5_enc_kdf15.rar", {"log2": 15})):
+        write_rar5_enc(p(nm), ef, PW, **kw)
+        manifest(p(nm), "completed", ef, password=PW)
+    write_rar4_enc(p("rar4_enc.rar"), ef, PW)
+    manifest(p("rar4_enc.rar"), "completed", ef, password=PW)
+    # a password longer than 28 characters hits RAR 3's in-place SHA-1 quirk in the key derivation
+    LONGPW = "a very long pass phrase \u00fc with more than thirty characters in it!"
+    write_rar4_enc(p("rar4_enc_longpw.rar"), ef, LONGPW)
+    manifest(p("rar4_enc_longpw.rar"), "completed", ef, password=LONGPW)
+    # a damaged encrypted entry must be refused untouched
+    write_rar5_enc(p("rar5_enc_corrupt.rar"), small, PW)
+    raw = bytearray(open(p("rar5_enc_corrupt.rar"), "rb").read())
+    raw[len(raw) - 9] ^= 0x01   # last ciphertext byte of the last file (the end block is 8 bytes)
+    open(p("rar5_enc_corrupt.rar"), "wb").write(raw)
+    manifest(p("rar5_enc_corrupt.rar"), "stopped", {}, "damaged encrypted RAR data must never be cut", password=PW)
+
+
 # --------------------------------------------------------------------------- ISO 9660
 
 def both32(n):
@@ -662,6 +762,7 @@ def main(out):
 
     # password-protected ZIPs: ZipCrypto (Info-ZIP) and WinZip AES (pyzipper), plain and stream-written
     make_encrypted(p, files, small)
+    make_rar_encrypted(p, files, small)
 
     # Zstandard (method 93): several levels, with and without checksum/content size, multi-block, stream-written
     try:
