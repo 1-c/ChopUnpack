@@ -54,13 +54,21 @@ PLIST
 
 # Apple Silicon refuses unsigned code, so give every executable and library an ad-hoc signature (no certificate
 # involved) first, then seal the bundle, which records a hash of every other file.
+sign() {
+  # no timestamp server is involved for ad-hoc signatures; retry because a runner clock hiccup can fail one call
+  for attempt in 1 2 3; do
+    if codesign --force --timestamp=none --sign - "$1"; then return 0; fi
+    sleep 2
+  done
+  return 1
+}
 if command -v codesign >/dev/null 2>&1; then
   while IFS= read -r f; do
     if file "$f" | grep -q "Mach-O"; then
-      codesign --force --sign - "$f"
+      sign "$f"
     fi
   done < <(find "$APP/Contents" -type f)
-  codesign --force --sign - "$APP"
+  sign "$APP"
   codesign --verify --deep --strict "$APP"
 fi
 
