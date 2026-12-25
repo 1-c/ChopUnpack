@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draws the background of the installer disk image (version in the title, a note at the bottom).
+"""Draws the background of the installer disk image (a note at the bottom centre, the version at the bottom right).
 
 Usage: make_dmg_background.py <version> <out-1x.png> <out-2x.png>
 Needs Pillow. The window is 660 x 400 points; the second file is the same picture at twice the size for Retina screens.
@@ -38,7 +38,7 @@ def main(version, out1, out2):
         w = d.textlength(text, font=f)
         d.text(((W * S - w) / 2, y * S), text, font=f, fill=fill)
 
-    centered("Drag ChopUnpack v%s to Applications" % version, 42, font(BOLD, 20 * S, 1), (60, 64, 72))
+    centered("Drag ChopUnpack to Applications", 42, font(BOLD, 20 * S, 1), (60, 64, 72))
 
     y = 215 * S                                  # arrow between the two icons
     x0, x1 = 255 * S, 405 * S
@@ -47,6 +47,10 @@ def main(version, out1, out2):
     d.polygon([(x1, y), (x1 - 30 * S, y - 20 * S), (x1 - 30 * S, y + 20 * S)], fill=col)
 
     centered("Universal App - Native on Apple Silicon and Intel", 352, font(REGULAR, 14 * S), (120, 126, 136))
+
+    small = font(REGULAR, 12 * S)               # version, bottom right
+    label = "ver. v%s" % version
+    d.text((W * S - 20 * S - d.textlength(label, font=small), 354 * S), label, font=small, fill=(120, 126, 136))
 
     im.save(out2)
     im.resize((W, H), Image.LANCZOS).save(out1)
