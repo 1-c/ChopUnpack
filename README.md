@@ -33,7 +33,7 @@ To extract a 200 GB archive, you normally need 200 GB of free space for the extr
 Everything is on the [Releases](../../releases) page:
 
 * **Windows:** `ChopUnpack.exe`
-* **macOS:** `ChopUnpack-v1.0.1-macOS.zip`, one app that runs on both Apple silicon and Intel Macs (the version in the file name matches the release). See [macOS](#macos) for the first-launch steps.
+* **macOS:** `ChopUnpack-v<version>-macOS.dmg`, a disk image with one app that runs on both Apple silicon and Intel Macs (the version in the file name matches the release). See [macOS](#macos) for the first-launch steps.
 
 Both are built from this source by GitHub Actions, and each file has a SHA-256 checksum next to it so you can [verify your download](#verify-your-download).
 
@@ -82,8 +82,8 @@ Every file is checked against its size and CRC-32 (and the AES authentication co
 
 Needs macOS 13 or newer. The app includes everything it needs, so there is nothing else to install. It is the same extraction engine as the Windows version, and the same end-to-end tests run on a real Mac in GitHub Actions for every change.
 
-1. Download `ChopUnpack-v1.0.1-macOS.zip`. It is one app for every Mac, so there is nothing to choose.
-2. Unzip it and drag **ChopUnpack.app** to Applications (or anywhere).
+1. Download the `.dmg`. It is one app for every Mac, so there is nothing to choose.
+2. Open it and drag **ChopUnpack** onto the **Applications** shortcut in the window. Then eject the disk image (the eject button next to it in Finder's sidebar).
 3. **First launch:** the app is not notarized by Apple (that needs a paid developer account), so macOS blocks it the first time.
    * **macOS 15 (Sequoia) and later:** try to open it once, then go to **System Settings → Privacy & Security**, scroll down, and click **Open Anyway**.
    * **macOS 13 and 14:** right-click the app, choose **Open**, then **Open** again.
@@ -119,7 +119,7 @@ certutil -hashfile ChopUnpack.exe SHA256
 
 macOS:
 ```
-shasum -a 256 ChopUnpack-v1.0.1-macOS.zip
+shasum -a 256 ChopUnpack-v<version>-macOS.dmg
 ```
 
 ## Notes

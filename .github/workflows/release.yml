@@ -6,7 +6,7 @@ on:
       - main
       - "v*-dev"
     tags:
-      - "v*"       # one release with the Windows exe and the macOS zips
+      - "v*"       # one release with the Windows exe and the macOS disk image
   pull_request:
   workflow_dispatch:
 
@@ -96,8 +96,12 @@ jobs:
           lipo -create build-launcher/launcher-arm64 build-launcher/launcher-x64 -output build-launcher/ChopUnpack
           lipo -info build-launcher/ChopUnpack
           packaging/mac/make_app.sh publish/osx-arm64 publish/osx-x64 build-launcher/ChopUnpack stage/ChopUnpack.app "$VERSION" packaging/mac/ChopUnpack.icns
-          (cd stage && ditto -c -k --keepParent ChopUnpack.app "../dist/ChopUnpack-v$VERSION-macOS.zip")
-          (cd dist && shasum -a 256 "ChopUnpack-v$VERSION-macOS.zip" > "ChopUnpack-v$VERSION-macOS.zip.sha256")
+          # the installer disk image: the app plus a shortcut to Applications to drag it onto
+          python3 -m pip install --break-system-packages dmgbuild || python3 -m pip install dmgbuild
+          tiffutil -cathidpicheck packaging/mac/dmg-background.png packaging/mac/dmg-background@2x.png -out build-launcher/dmg-background.tiff
+          python3 -m dmgbuild -s packaging/mac/dmg-settings.py -D app=stage/ChopUnpack.app -D background=build-launcher/dmg-background.tiff \
+            -D icon=packaging/mac/ChopUnpack.icns "ChopUnpack" "dist/ChopUnpack-v$VERSION-macOS.dmg"
+          (cd dist && shasum -a 256 "ChopUnpack-v$VERSION-macOS.dmg" > "ChopUnpack-v$VERSION-macOS.dmg.sha256")
           ls -la dist
           cat dist/*.sha256
           du -sk stage/ChopUnpack.app | awk '{printf "app size: %.1f MB\n", $1/1024}'
@@ -112,6 +116,23 @@ jobs:
           else
             echo "Rosetta is not available on this runner, so the Intel half was built but not run here."
           fi
+
+      - name: Check the disk image - app and Applications shortcut inside, app intact and runnable after copying out
+        run: |
+          set -euo pipefail
+          MNT="$(mktemp -d)"
+          hdiutil attach -readonly -nobrowse -mountpoint "$MNT" dist/*.dmg
+          ls -la "$MNT"
+          test -d "$MNT/ChopUnpack.app"
+          test -L "$MNT/Applications"
+          echo "Applications -> $(readlink "$MNT/Applications")"
+          test -f "$MNT/.DS_Store" && echo "window layout present"
+          codesign --verify --deep --strict "$MNT/ChopUnpack.app"
+          rm -rf "$RUNNER_TEMP/Copied.app"
+          cp -R "$MNT/ChopUnpack.app" "$RUNNER_TEMP/Copied.app"
+          hdiutil detach "$MNT"
+          codesign --verify --deep --strict "$RUNNER_TEMP/Copied.app"
+          "$RUNNER_TEMP/Copied.app/Contents/MacOS/ChopUnpack" --selftest
 
       - name: Smoke test - the app must start and stay running
         run: |
@@ -133,7 +154,7 @@ jobs:
         with:
           name: ChopUnpack-macOS
           path: |
-            dist/*.zip
+            dist/*.dmg
             dist/*.sha256
 
   release:
